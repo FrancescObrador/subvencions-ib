@@ -21,18 +21,33 @@ const ROOT = join(__dirname, "..");
 const CAIB_CSV_URL =
   "https://intranet.caib.es/opendatacataleg/dataset/fcdd06a9-bb2e-4b5b-bf3b-a3d48d208e6e/resource/3b7c5819-57ec-47fe-8594-d3a0a1985e49/download/concessions_subvencions_ca.csv";
 
+// On Vercel, download the pre-built JSON from GitHub Releases instead of
+// fetching + parsing the raw CSV from the CAIB server (which is unreliable
+// from Vercel's network). Set CAIB_DATA_URL to override the source.
+const GITHUB_JSON_URL =
+  "https://github.com/FrancescObrador/subvencions-ib/releases/download/data-latest/subvencions.json";
+
 const OUTPUT_DIR = join(ROOT, "data", "caib");
 const OUTPUT_PATH = join(OUTPUT_DIR, "subvencions.json");
 
 /** Download a URL and return the full body as a Buffer */
-function download(url) {
+function download(url, redirectCount = 0) {
+  if (redirectCount > 5) return Promise.reject(new Error("Too many redirects"));
   return new Promise((resolve, reject) => {
     const protocol = url.startsWith("https") ? https : http;
-    const req = protocol.get(url, { timeout: 120000 }, (res) => {
+    const options = {
+      timeout: 120000,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; subvencions-ib-ingest/1.0)",
+        "Accept": "text/csv,text/plain,*/*",
+      },
+    };
+    const req = protocol.get(url, options, (res) => {
       // Handle redirects
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         console.log(`Redirecting to: ${res.headers.location}`);
-        return download(res.headers.location).then(resolve, reject);
+        res.resume();
+        return download(res.headers.location, redirectCount + 1).then(resolve, reject);
       }
       if (res.statusCode !== 200) {
         return reject(new Error(`HTTP ${res.statusCode}: ${url}`));
@@ -48,6 +63,20 @@ function download(url) {
       reject(new Error("Request timeout"));
     });
   });
+}
+
+/** Download with retries */
+async function downloadWithRetry(url, retries = 3) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      return await download(url);
+    } catch (err) {
+      if (attempt === retries) throw err;
+      const wait = attempt * 5000;
+      console.log(`Attempt ${attempt} failed: ${err.message}. Retrying in ${wait / 1000}s...`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
 }
 
 /**
@@ -87,14 +116,37 @@ function splitLine(line) {
   return fields;
 }
 
-async function main() {
+/** Download pre-built JSON from GitHub Releases and write it directly */
+async function mainFromGithub() {
+  console.log("CAIB Subvencions Ingest (Vercel mode)");
+  console.log("======================================");
+  console.log(`Source: ${GITHUB_JSON_URL}`);
+  console.log("Downloading pre-built JSON from GitHub Releases...");
+
+  const startTime = Date.now();
+  const buffer = await downloadWithRetry(GITHUB_JSON_URL);
+  const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+  console.log(
+    `Downloaded ${(buffer.length / 1024 / 1024).toFixed(1)} MB in ${elapsed}s`
+  );
+
+  mkdirSync(OUTPUT_DIR, { recursive: true });
+  writeFileSync(OUTPUT_PATH, buffer);
+
+  const stat = statSync(OUTPUT_PATH);
+  console.log(`File size: ${(stat.size / 1024 / 1024).toFixed(2)} MB`);
+  console.log("Done.");
+}
+
+/** Download and parse CSV from CAIB (local / GitHub Actions mode) */
+async function mainFromCaib() {
   console.log("CAIB Subvencions Ingest");
   console.log("=======================");
   console.log(`Source: ${CAIB_CSV_URL}`);
   console.log("Downloading CSV...");
 
   const startTime = Date.now();
-  const buffer = await download(CAIB_CSV_URL);
+  const buffer = await downloadWithRetry(CAIB_CSV_URL);
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
   console.log(
     `Downloaded ${(buffer.length / 1024 / 1024).toFixed(1)} MB in ${elapsed}s`
@@ -187,10 +239,18 @@ async function main() {
   writeFileSync(OUTPUT_PATH, JSON.stringify(subvencions), "utf-8");
 
   const stat = statSync(OUTPUT_PATH);
-  console.log(
-    `File size: ${(stat.size / 1024 / 1024).toFixed(2)} MB`
-  );
+  console.log(`File size: ${(stat.size / 1024 / 1024).toFixed(2)} MB`);
   console.log("Done.");
+}
+
+async function main() {
+  // On Vercel, download the pre-built JSON from GitHub Releases.
+  // Locally and in GitHub Actions, download and parse the raw CSV from CAIB.
+  if (process.env.VERCEL) {
+    await mainFromGithub();
+  } else {
+    await mainFromCaib();
+  }
 }
 
 main().catch((err) => {
