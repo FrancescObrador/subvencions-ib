@@ -14,6 +14,7 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import https from "https";
 import http from "http";
+import { anonymize } from "./anonymize.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
@@ -135,8 +136,9 @@ function assertHeader(headerLine) {
   const header = splitLine(headerLine).map(norm);
   const bad = Object.entries(EXPECTED_COLUMNS).filter(([i, name]) => header[i] !== norm(name));
   if (bad.length > 0) {
+    // Never print what was found: without a header it would be a person's row in a public log.
     throw new Error(
-      `Unexpected CSV header: ${bad.map(([i, name]) => `#${i} "${name}" -> "${header[i]}"`).join("; ")}`
+      `Unexpected CSV header: ${bad.map(([i, name]) => `#${i} "${name}"`).join("; ")}`
     );
   }
 }
@@ -166,10 +168,11 @@ async function mainFromGithub() {
     `Downloaded ${(buffer.length / 1024 / 1024).toFixed(1)} MB in ${elapsed}s`
   );
 
-  assertComplete(JSON.parse(buffer.toString("utf-8")));
+  const rows = JSON.parse(buffer.toString("utf-8"));
+  assertComplete(rows);
 
   mkdirSync(OUTPUT_DIR, { recursive: true });
-  writeFileSync(OUTPUT_PATH, buffer);
+  writeFileSync(OUTPUT_PATH, JSON.stringify(rows.map(anonymize)), "utf-8");
 
   const stat = statSync(OUTPUT_PATH);
   console.log(`File size: ${(stat.size / 1024 / 1024).toFixed(2)} MB`);
@@ -278,7 +281,7 @@ async function mainFromCaib() {
 
   // Write JSON
   console.log(`\nWriting to: ${OUTPUT_PATH}`);
-  writeFileSync(OUTPUT_PATH, JSON.stringify(subvencions), "utf-8");
+  writeFileSync(OUTPUT_PATH, JSON.stringify(subvencions.map(anonymize)), "utf-8");
 
   const stat = statSync(OUTPUT_PATH);
   console.log(`File size: ${(stat.size / 1024 / 1024).toFixed(2)} MB`);

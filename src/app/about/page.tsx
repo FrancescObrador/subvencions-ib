@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SITE_NAME, GITHUB_URL, CAIB_DATASET_URL, CREATOR_NAME, CREATOR_URL } from "@/config/constants";
+import { SITE_NAME, GITHUB_URL, CAIB_DATASET_URL, MAINTAINER_NAME, MAINTAINER_URL, UPSTREAM_URL } from "@/config/constants";
+import { fetchLatestDate } from "@/lib/api";
+import { formatDate } from "@/lib/utils";
 import SharePageButton from "@/components/ui/SharePageButton";
 
 export const metadata: Metadata = {
@@ -9,7 +11,8 @@ export const metadata: Metadata = {
     "Informació sobre subvencions.ib, les dades, la metodologia i l'avís legal.",
 };
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const latestDate = await fetchLatestDate();
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
       <div className="mb-8 flex items-start justify-between gap-3">
@@ -27,7 +30,7 @@ export default function AboutPage() {
         <p className="text-amber-800">
           <strong>Aquesta no és una web oficial del govern.</strong> {SITE_NAME}{" "}
           és un projecte independent i de codi obert que utilitza dades
-          públiques per facilitar l&apos;anàlisi de la contractació pública a
+          públiques per facilitar l&apos;anàlisi de les subvencions públiques a
           les Illes Balears. No tenim cap vinculació amb el Govern de les Illes
           Balears ni amb cap administració pública.
         </p>
@@ -41,14 +44,14 @@ export default function AboutPage() {
         <p className="text-gray-600 mb-4">
           {SITE_NAME} és una plataforma d&apos;anàlisi de dades obertes que
           permet als ciutadans explorar i entendre com es gasten els diners
-          públics en contractació a les Illes Balears. El nostre objectiu és fer
-          accessible i comprensible la informació sobre contractes públics que
+          públics en subvencions a les Illes Balears. El nostre objectiu és fer
+          accessible i comprensible la informació sobre subvencions públiques que
           ja és pública però sovint difícil de navegar.
         </p>
         <p className="text-gray-600">
           Creiem que la transparència és fonamental per a una democràcia sana.
-          Aquesta eina permet a qualsevol persona veure quines empreses reben
-          els contractes públics, per quins imports i amb quins procediments.
+          Aquesta eina permet a qualsevol persona veure quines entitats reben
+          subvencions públiques, per quins imports i de quins departaments.
         </p>
       </section>
 
@@ -79,7 +82,7 @@ export default function AboutPage() {
         <div className="bg-gray-50 rounded-lg p-4 text-sm text-gray-600">
           <p className="font-medium text-gray-900 mb-2">Detalls tècnics:</p>
           <ul className="list-disc list-inside space-y-1">
-            <li>Format: CSV estàtic (actualització trimestral)</li>
+            <li>Format: CSV estàtic (actualització trimestral). Darrera concessió inclosa: {formatDate(latestDate)}</li>
             <li>Mida: ~60 MB (~165.000 registres, des de 2022)</li>
             <li>Les dades es descarreguen i processen a cada desplegament</li>
             <li>
@@ -102,9 +105,8 @@ export default function AboutPage() {
           mostren tal com estan publicats a la font original.
         </p>
         <p className="text-gray-600">
-          La font publica el NIF de les persones físiques parcialment ocult, i
-          persones diferents poden compartir el mateix NIF ocult. Per això les
-          identifiquem amb la combinació de NIF i nom.
+          Les persones físiques estan anonimitzades: compten en els totals per any, departament i
+          convocatòria, però no surten als rànquings ni al nombre de beneficiaris.
         </p>
       </section>
 
@@ -133,19 +135,15 @@ export default function AboutPage() {
           Qui som
         </h2>
         <p className="text-gray-600 mb-4">
-          {SITE_NAME} ha estat creat i publicat com a codi obert per{" "}
-          <a
-            href={CREATOR_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-600 hover:underline font-medium"
-          >
-            {CREATOR_NAME}
+          {SITE_NAME} el manté{" "}
+          <a href={MAINTAINER_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline font-medium">
+            {MAINTAINER_NAME}
+          </a>{" "}
+          a partir del codi obert de{" "}
+          <a href={UPSTREAM_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+            contractes.cat
           </a>
-          , una empresa d&apos;enginyeria d&apos;intel&middot;lig&egrave;ncia
-          artificial amb seu a Barcelona, Catalunya. Creiem en l&apos;ús de la
-          tecnologia per millorar la transparència i l&apos;accés a la
-          informació pública.
+          , adaptat a les Illes Balears. Els autors originals no en són responsables.
         </p>
       </section>
 

@@ -6,6 +6,9 @@
  * obfuscated). The source uses two shapes: "***8850**" and "****8850*".
  */
 
+/** NIF given by scripts/anonymize.mjs to every natural person. */
+export const ANONYMOUS_ID = "ANONIMITZAT";
+
 export function isMaskedNif(nif: string): boolean {
   return nif.includes("**");
 }

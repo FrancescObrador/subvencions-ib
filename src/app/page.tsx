@@ -23,7 +23,7 @@ import {
 } from "@/components/charts/LazyCharts";
 import { safeJsonLd } from "@/lib/seo/jsonld";
 import { SITE_NAME, SITE_URL, DATA_DISCLAIMER } from "@/config/constants";
-import { buildBeneficiariHref } from "@/lib/beneficiari-identity";
+import { ANONYMOUS_ID, buildBeneficiariHref } from "@/lib/beneficiari-identity";
 
 export const metadata: Metadata = {
   title: "Subvencions públiques a les Illes Balears | subvencions.ib",
@@ -126,7 +126,7 @@ export default async function HomePage() {
         url: SITE_URL,
         inLanguage: "ca",
         description:
-          "Subvencions públiques a les Illes Balears: cercador i anàlisi d'ajuts per beneficiaris, organismes i persones amb dades obertes.",
+          "Subvencions públiques a les Illes Balears: cercador i anàlisi d'ajuts per entitats beneficiàries i organismes amb dades obertes.",
       },
       {
         "@type": "DataCatalog",
@@ -159,7 +159,6 @@ export default async function HomePage() {
           </p>
           <div className="mb-2 hidden flex-wrap items-center justify-center gap-4 text-xs text-gray-500 sm:flex">
             <Link href="/beneficiaris" className="underline hover:text-gray-800">Rànquing beneficiaris</Link>
-            <Link href="/persones" className="underline hover:text-gray-800">Cerca persones</Link>
             <Link href="/organismes" className="underline hover:text-gray-800">Rànquing organismes</Link>
             <Link href="/subvencions" className="underline hover:text-gray-800">Explorador subvencions</Link>
           </div>
@@ -193,9 +192,9 @@ export default async function HomePage() {
             subtitle={`Any complet ${currentYear - 1}: ${formatCompactNumber(prevAmount)}`}
           />
           <StatCard
-            title="Beneficiaris únics"
+            title="Entitats beneficiàries"
             value={formatNumber(uniqueBeneficiaris)}
-            subtitle="Beneficiaris únics al dataset"
+            subtitle="Sense comptar persones físiques (anonimitzades)"
           />
           <StatCard
             title="Total subvencions al dataset"
@@ -289,7 +288,7 @@ export default async function HomePage() {
                     <p className="line-clamp-2 text-sm font-medium text-gray-900">{s.convocatoria || "—"}</p>
                   )}
                   <p className="mt-1 line-clamp-2 text-xs text-gray-600">
-                    {s.beneficiari_nif ? (
+                    {s.beneficiari_nif && s.beneficiari_nif !== ANONYMOUS_ID ? (
                       <Link
                         href={buildBeneficiariHref(s.beneficiari_nif, s.beneficiari_nom || "")}
                         className="hover:underline hover:text-indigo-600"
@@ -342,7 +341,7 @@ export default async function HomePage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-gray-700" title={s.beneficiari_nom || ""}>
-                        {s.beneficiari_nif ? (
+                        {s.beneficiari_nif && s.beneficiari_nif !== ANONYMOUS_ID ? (
                           <Link
                             href={buildBeneficiariHref(s.beneficiari_nif, s.beneficiari_nom || "")}
                             className="hover:underline hover:text-indigo-600"

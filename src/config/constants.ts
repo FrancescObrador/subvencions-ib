@@ -13,11 +13,14 @@ export const DEFAULT_PAGE_SIZE = 50;
 
 export const SITE_NAME = "subvencions.ib";
 export const SITE_DESCRIPTION =
-  "Subvencions i ajuts públics a les Illes Balears: cercador de subvencions del Govern de les Illes Balears per beneficiari, organisme i persona.";
-export const SITE_URL = "https://subvencions.ib";
-export const GITHUB_URL = "https://github.com/gerardgimenezadsuar/subvencions-ib";
-export const CREATOR_NAME = "Ciència de Dades";
-export const CREATOR_URL = "https://cienciadedades.cat";
+  "Subvencions i ajuts públics a les Illes Balears: cercador de subvencions del Govern de les Illes Balears per beneficiari, organisme i convocatòria.";
+export const SITE_URL = "https://subvencions-ib.vercel.app";
+// AGPL-3.0 s.13: must point to the source of this modified version.
+export const GITHUB_URL = "https://github.com/FrancescObrador/subvencions-ib";
+export const UPSTREAM_URL = "https://github.com/gerardgimenezadsuar/contractes-cat";
+export const MAINTAINER_NAME = "FrancescObrador";
+export const MAINTAINER_URL = "https://github.com/FrancescObrador";
+export const DATA_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
 
 export const DATA_DISCLAIMER =
-  "subvencions.ib és un visualitzador independent. Totes les dades provenen directament del portal de dades obertes del Govern de les Illes Balears (CAIB), sense modificació ni validació per part nostra. Els imports agregats són una suma directa dels registres publicats i poden no ser comparables ni sumables entre si. Per a dades oficials i verificades, consulteu directament el portal de dades obertes de la CAIB.";
+  "subvencions.ib és un visualitzador independent. Totes les dades provenen directament del portal de dades obertes del Govern de les Illes Balears (CAIB). Les hem reorganitzat i hem anonimitzat les persones físiques; no les hem validat. Els imports agregats són una suma directa dels registres publicats i poden no ser comparables ni sumables entre si. Per a dades oficials i verificades, consulteu directament el portal de dades obertes de la CAIB.";

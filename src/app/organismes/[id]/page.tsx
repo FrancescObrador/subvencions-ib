@@ -24,7 +24,7 @@ import StatCard from "@/components/ui/StatCard";
 import { YearlyTrendChartLazy } from "@/components/charts/LazyCharts";
 import SharePageButton from "@/components/ui/SharePageButton";
 import OrganSubvencionsExplorer from "@/components/organ/OrganSubvencionsExplorer";
-import { buildBeneficiariHref } from "@/lib/beneficiari-identity";
+import { ANONYMOUS_ID, buildBeneficiariHref } from "@/lib/beneficiari-identity";
 
 export const revalidate = 21600;
 
@@ -186,7 +186,7 @@ export default async function OrganDetailPage({ params }: Props) {
                                 title={s.beneficiari_nom || ""}
                                 className="block line-clamp-2 break-words leading-6 hover:underline"
                               >
-                                {s.beneficiari_nom ? (
+                                {s.beneficiari_nom && s.beneficiari_nif !== ANONYMOUS_ID ? (
                                   <Link
                                     href={buildBeneficiariHref(s.beneficiari_nif || "", s.beneficiari_nom)}
                                     className="hover:underline hover:text-indigo-600"
@@ -194,21 +194,21 @@ export default async function OrganDetailPage({ params }: Props) {
                                   >
                                     {s.beneficiari_nom}
                                   </Link>
-                                ) : "—"}
+                                ) : s.beneficiari_nom || "—"}
                               </a>
                             ) : (
                               <span
                                 title={s.beneficiari_nom || ""}
                                 className="block line-clamp-2 break-words leading-6"
                               >
-                                {s.beneficiari_nom ? (
+                                {s.beneficiari_nom && s.beneficiari_nif !== ANONYMOUS_ID ? (
                                   <Link
                                     href={buildBeneficiariHref(s.beneficiari_nif || "", s.beneficiari_nom)}
                                     className="hover:underline hover:text-indigo-600"
                                   >
                                     {s.beneficiari_nom}
                                   </Link>
-                                ) : "—"}
+                                ) : s.beneficiari_nom || "—"}
                               </span>
                             )}
                           </td>

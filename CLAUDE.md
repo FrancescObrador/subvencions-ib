@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **subvencions.ib** is a visualizer of public subsidies and grants from the Govern de les Illes Balears (CAIB), modelled after [subvencions.cat](https://subvencions.cat) (which uses RAISC data from Catalunya). The codebase is a fully migrated fork of `contractes-ib`.
 
 **Data disclaimer (shown in the UI):**
-> subvencions.ib és un visualitzador independent. Totes les dades provenen directament del portal de dades obertes del Govern de les Illes Balears (CAIB), sense modificació ni validació per part nostra. Els imports agregats són una suma directa dels registres publicats i poden no ser comparables ni sumables entre si. Per a dades oficials i verificades, consulteu directament el portal de dades obertes de la CAIB.
+> subvencions.ib és un visualitzador independent. Totes les dades provenen directament del portal de dades obertes del Govern de les Illes Balears (CAIB). Les hem reorganitzat i hem anonimitzat les persones físiques; no les hem validat. Els imports agregats són una suma directa dels registres publicats i poden no ser comparables ni sumables entre si. Per a dades oficials i verificades, consulteu directament el portal de dades obertes de la CAIB.
 
 ## Commands
 
@@ -46,7 +46,7 @@ Without these, BORME data (administrator/person search) is silently disabled —
 - **Format:** semicolon-separated, UTF-8, ~60 MB, updated quarterly. Amounts are already plain floats.
 - **Columns:** `Departament;Convocatòria;Bases reguladores;Codi de concessió;Data de concessió;CIF/NIF Beneficiari;Nom Beneficiari;Import;Instrument`
 - **Coverage:** All subsidies/grants published by the CAIB to the BDNS (Base de Dades Nacional de Subvencions). ~165.000 records (Dec 2026, from 2022 on).
-- **NIF masking:** Natural persons have partially masked NIFs (`***8850**` or `****8850*`). Different people share the same masked NIF: always identify them by NIF + name.
+- **Natural persons are anonymized** by `scripts/anonymize.mjs` during ingest (RD 130/2019 art. 7.7): NIF becomes `ANONIMITZAT`, name and grant code are dropped. They count in totals but never in beneficiary rankings. Do not undo this: the output is published as a public GitHub release.
 - `scripts/ingest.mjs` downloads it, parses it, writes `data/caib/subvencions.json` (gitignored)
 - `src/lib/caib-data.ts` loads it at startup (module-level singleton, server-side only)
 - All queries in `src/lib/api.ts` are pure JavaScript array operations — no network calls at runtime

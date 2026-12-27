@@ -32,6 +32,7 @@ writeFileSync(join(dir, "data/caib/subvencions.json"), JSON.stringify([
   row("B00000001", "Empresa SL", 1),
   row("B00000001", "Empresa, S.L.", 2, "Conselleria A i B"),
   row("", "Sense Nif", 3),
+  row("ANONIMITZAT", "Persones físiques (anonimitzat)", 9999, "Conselleria D"),
 ]));
 process.chdir(dir);
 const api = await import(`${SRC}lib/api.ts`);
@@ -58,6 +59,14 @@ test("a full NIF keeps every spelling of the name, and departament filter accept
   assert.equal(await api.fetchSubvencionsCount({ nif: "NOM:Sense Nif" }), 1);
   assert.equal(await api.fetchSubvencionsCount({ departament: "Conselleria A" }), 7);
   assert.equal(await api.fetchSubvencionsCount({ departament: "a i b" }), 1);
+});
+
+test("anonymized rows count in totals but are not a beneficiari", async () => {
+  assert.equal(await api.fetchTotalSubvencions(), 10);
+  assert.equal(await api.fetchBeneficiarisCount(), 7);
+  assert.notEqual((await api.fetchTopBeneficiaris(1))[0].beneficiari_nif, "ANONIMITZAT");
+  assert.notEqual((await api.fetchBeneficiaris(0, 1))[0].beneficiari_nif, "ANONIMITZAT");
+  assert.deepEqual(await api.fetchOrganTopBeneficiaris("Conselleria D", 5), []);
 });
 
 test("search ignores accents, case and word order", async () => {

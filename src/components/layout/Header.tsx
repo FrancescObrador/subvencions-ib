@@ -9,7 +9,6 @@ import { SITE_NAME } from "@/config/constants";
 const NAV_ITEMS = [
   { href: "/", label: "Inici" },
   { href: "/beneficiaris", label: "Beneficiaris" },
-  { href: "/persones", label: "Persones" },
   { href: "/organismes", label: "Organismes" },
   { href: "/subvencions", label: "Subvencions" },
   { href: "/about", label: "Sobre" },

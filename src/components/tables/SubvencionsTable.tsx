@@ -8,7 +8,7 @@ import {
   formatDate,
   getPublicationUrl,
 } from "@/lib/utils";
-import { buildBeneficiariHref } from "@/lib/beneficiari-identity";
+import { ANONYMOUS_ID, buildBeneficiariHref } from "@/lib/beneficiari-identity";
 
 interface Props {
   subvencions: Subvencio[];
@@ -123,7 +123,7 @@ export default function SubvencionsTable({
                     )}
                   </td>
                   <td className="py-3 px-4 truncate" title={s.beneficiari_nom}>
-                    {s.beneficiari_nif ? (
+                    {s.beneficiari_nif && s.beneficiari_nif !== ANONYMOUS_ID ? (
                       <Link
                         href={buildBeneficiariHref(s.beneficiari_nif, s.beneficiari_nom || "")}
                         className="text-gray-900 hover:underline hover:text-indigo-600"
@@ -190,7 +190,7 @@ export default function SubvencionsTable({
 
               <p className="mt-2 text-xs text-gray-700 line-clamp-1">
                 <span className="text-gray-500">Beneficiari: </span>
-                {s.beneficiari_nif ? (
+                {s.beneficiari_nif && s.beneficiari_nif !== ANONYMOUS_ID ? (
                   <Link
                     href={buildBeneficiariHref(s.beneficiari_nif, s.beneficiari_nom || "")}
                     className="hover:underline hover:text-indigo-600"

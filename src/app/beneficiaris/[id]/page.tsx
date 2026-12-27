@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { cache } from "react";
 import {
   fetchBeneficiariDetail,
@@ -26,7 +27,7 @@ import BeneficiariSubvencionsExplorer from "@/components/company/BeneficiariSubv
 import SharePageButton from "@/components/ui/SharePageButton";
 import BormeSummaryCard from "@/components/company/BormeSummaryCard";
 import { loadAdminHistory } from "@/lib/borme";
-import { buildBeneficiariHref } from "@/lib/beneficiari-identity";
+import { ANONYMOUS_ID, buildBeneficiariHref } from "@/lib/beneficiari-identity";
 
 export const revalidate = 21600;
 
@@ -74,6 +75,8 @@ export default async function BeneficiariDetailPage({ params, searchParams }: Pr
   const { id } = await params;
   const name = [(await searchParams).name].flat()[0];
   const decodedId = decodeURIComponent(id);
+
+  if (decodedId === ANONYMOUS_ID) notFound();
 
   const [{ beneficiari, yearly }, subvencions, subvencionsCount, topOrgans, lastGrantDate] = await Promise.all([
     getBeneficiariDetail(decodedId, name),
