@@ -6,7 +6,7 @@ import SharePageButton from "@/components/ui/SharePageButton";
 export const metadata: Metadata = {
   title: "Sobre el projecte",
   description:
-    "Informació sobre contractes.cat, les dades, la metodologia i l'avís legal.",
+    "Informació sobre subvencions.ib, les dades, la metodologia i l'avís legal.",
 };
 
 export default function AboutPage() {
@@ -65,25 +65,25 @@ export default function AboutPage() {
             rel="noopener noreferrer"
             className="text-blue-600 hover:underline"
           >
-            &quot;Contractes de la Comunitat Autònoma de les Illes Balears&quot;
+            &quot;Concessions Subvencions Comunitat Autònoma Illes Balears&quot;
           </a>{" "}
           publicat pel Govern de les Illes Balears (CAIB) al portal de Dades
           Obertes.
         </p>
         <p className="text-gray-600 mb-4">
-          El conjunt de dades conté l&apos;activitat contractual dels òrgans de
-          contractació del Govern de les Illes Balears. <strong>Pot no incloure la
-          totalitat dels contractes públics de les Illes Balears</strong>, ja que no
+          El conjunt de dades conté les subvencions i ajuts concedits pel Govern
+          de les Illes Balears. <strong>Pot no incloure la totalitat de les
+          subvencions públiques de les Illes Balears</strong>, ja que no
           totes les administracions locals i entitats públiques estan incloses.
         </p>
         <div className="bg-gray-50 rounded-lg p-4 text-sm text-gray-600">
           <p className="font-medium text-gray-900 mb-2">Detalls tècnics:</p>
           <ul className="list-disc list-inside space-y-1">
             <li>Format: CSV estàtic (actualització trimestral)</li>
-            <li>Mida: ~16 MB (~70.000+ registres)</li>
+            <li>Mida: ~60 MB (~165.000 registres, des de 2022)</li>
             <li>Les dades es descarreguen i processen a cada desplegament</li>
             <li>
-              Els registres sense adjudicatari o amb import nul
+              Els registres sense beneficiari o amb import nul
               s&apos;exclouen dels càlculs agregats
             </li>
           </ul>
@@ -98,15 +98,13 @@ export default function AboutPage() {
         <p className="text-gray-600 mb-4">
           Les agregacions (imports totals, rànquings, etc.) es calculen
           directament sobre el fitxer JSON generat a partir del CSV de la CAIB,
-          excloent registres sense adjudicatari o amb import nul. Els imports
-          sense IVA i amb IVA es mostren tal com estan publicats a la font
-          original.
+          excloent registres sense beneficiari o amb import nul. Els imports es
+          mostren tal com estan publicats a la font original.
         </p>
         <p className="text-gray-600">
-          L&apos;anàlisi del llindar de contractes menors es basa en el límit
-          legal de 15.000 EUR (sense IVA) per a contractes de serveis i
-          subministraments. La distribució mostra la concentració de contractes
-          en rangs de 500 EUR per identificar possibles patrons.
+          La font publica el NIF de les persones físiques parcialment ocult, i
+          persones diferents poden compartir el mateix NIF ocult. Per això les
+          identifiquem amb la combinació de NIF i nom.
         </p>
       </section>
 

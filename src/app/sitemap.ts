@@ -2,7 +2,6 @@ import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/config/constants";
 import { countAllPersonNames, listPersonNamesPage } from "@/lib/borme";
 import {
-  fetchBeneficiarisCount,
   fetchBeneficiariIdsPage,
   fetchOrgansCount,
   fetchOrganNamesPage,
@@ -31,7 +30,7 @@ function getChunkCount(total: number): number {
 export async function generateSitemaps(): Promise<Array<{ id: number }>> {
   const [totalPersons, totalBeneficiaris, totalOrgans] = await Promise.all([
     countAllPersonNames(),
-    fetchBeneficiarisCount(),
+    fetchBeneficiariIdsPage(0, Infinity).then((ids) => ids.length),
     fetchOrgansCount(),
   ]);
   // Keep at least one chunk per entity type even when counts fail temporarily.
@@ -45,9 +44,9 @@ export async function generateSitemaps(): Promise<Array<{ id: number }>> {
 export default async function sitemap({
   id,
 }: {
-  id: number | string;
+  id: Promise<string>;
 }): Promise<MetadataRoute.Sitemap> {
-  const sitemapId = Number(id);
+  const sitemapId = Number(await id);
   if (!Number.isFinite(sitemapId) || sitemapId < 0) return [];
   const now = new Date();
 
@@ -60,7 +59,7 @@ export default async function sitemap({
     }));
   }
 
-  const [totalPersons, totalBeneficiaris] = await Promise.all([countAllPersonNames(), fetchBeneficiarisCount()]);
+  const [totalPersons, totalBeneficiaris] = await Promise.all([countAllPersonNames(), fetchBeneficiariIdsPage(0, Infinity).then((ids) => ids.length)]);
   const personSitemapCount = getChunkCount(totalPersons);
   const beneficiariSitemapCount = getChunkCount(totalBeneficiaris);
 

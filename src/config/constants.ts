@@ -1,5 +1,5 @@
 export const CAIB_CSV_URL =
-  "https://intranet.caib.es/opendatacataleg/dataset/fcdd06a9-bb2e-4b5b-bf3b-a3d48d208e6e/resource/3b7c5819-57ec-47fe-8594-d3a0a1985e49/download/concessions_subvencions_ca.csv";
+  "https://intranet.caib.es/opendatacataleg/files/dataset/transparencia/TRA__concessions_subvencions_ca.csv";
 
 export const CAIB_DATASET_URL =
   "https://intranet.caib.es/opendatacataleg/dataset/fcdd06a9-bb2e-4b5b-bf3b-a3d48d208e6e";

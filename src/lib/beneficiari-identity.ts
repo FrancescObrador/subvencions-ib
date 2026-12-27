@@ -3,11 +3,11 @@
  *
  * Utilities for building consistent identity keys and hrefs for subsidy
  * beneficiaris, handling masked NIFs (natural persons whose NIF is partially
- * obfuscated with "****", e.g. "****8850*").
+ * obfuscated). The source uses two shapes: "***8850**" and "****8850*".
  */
 
 export function isMaskedNif(nif: string): boolean {
-  return nif.includes("****");
+  return nif.includes("**");
 }
 
 export function normalizeBeneficiariName(name: string): string {

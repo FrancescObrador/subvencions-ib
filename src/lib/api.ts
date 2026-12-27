@@ -18,6 +18,11 @@ import type {
   SubvencioFilters,
 } from "./types";
 import { DEFAULT_PAGE_SIZE } from "@/config/constants";
+import {
+  buildBeneficiariIdentityKey,
+  isMaskedNif,
+  normalizeBeneficiariName,
+} from "./beneficiari-identity";
 
 // ---------------------------------------------------------------------------
 // Internal types
@@ -46,6 +51,47 @@ export interface BeneficiariSubvencioFilters {
 const GRANTED = (s: CaibSubvencio): boolean =>
   (s.beneficiari_nif !== "" || s.beneficiari_nom !== "") &&
   s.import_concedit > 0;
+
+/** Public id: the NIF, or "NOM:<name>" when the source has no NIF. */
+const beneficiariId = (s: CaibSubvencio): string =>
+  s.beneficiari_nif !== "" ? s.beneficiari_nif : `NOM:${s.beneficiari_nom}`;
+
+/** Beneficiari identity: masked NIFs are shared by different people, so they need the name too. */
+const beneficiariKey = (s: CaibSubvencio): string =>
+  buildBeneficiariIdentityKey(beneficiariId(s), s.beneficiari_nom);
+
+/**
+ * Keep the subvencions of one beneficiari. For a masked NIF the name must match;
+ * without a name it only resolves when a single person uses that NIF. For a full
+ * NIF the name is ignored, because the source spells it in several ways.
+ */
+function filterByBeneficiari(
+  subvencions: CaibSubvencio[],
+  id: string,
+  name?: string
+): CaibSubvencio[] {
+  const rows = subvencions.filter((s) => beneficiariId(s) === id);
+  if (!isMaskedNif(id)) return rows;
+  if (name) {
+    const wanted = normalizeBeneficiariName(name);
+    return rows.filter((s) => normalizeBeneficiariName(s.beneficiari_nom) === wanted);
+  }
+  // Check every subvenció, not just `subvencions`: other filters may hide the second person.
+  const sharing = getSubvencions().filter(GRANTED).filter((s) => beneficiariId(s) === id);
+  return new Set(sharing.map(beneficiariKey)).size === 1 ? rows : [];
+}
+
+/** Exact departament when the name exists (select), otherwise partial text (free-text filter). */
+function filterByDepartament(
+  subvencions: CaibSubvencio[],
+  departament: string
+): CaibSubvencio[] {
+  if (getSubvencions().some((s) => s.departament === departament)) {
+    return subvencions.filter((s) => s.departament === departament);
+  }
+  const q = departament.toLowerCase();
+  return subvencions.filter((s) => s.departament.toLowerCase().includes(q));
+}
 
 /** Convert a CaibSubvencio to the public Subvencio interface. */
 function toSubvencio(s: CaibSubvencio): Subvencio {
@@ -76,12 +122,13 @@ function compareDateAsc(a: string, b: string): number {
 
 /**
  * Build a beneficiari aggregation map.
- * Key: beneficiari_nif when non-empty, otherwise "NOM:{beneficiari_nom}".
+ * Keyed by beneficiari identity (see beneficiariKey).
  * Only granted subvencions are included.
  */
 function groupByBeneficiari(subvencions: CaibSubvencio[]): Map<
   string,
   {
+    key: string;
     beneficiari_nif: string;
     beneficiari_nom: string;
     total: number;
@@ -92,6 +139,7 @@ function groupByBeneficiari(subvencions: CaibSubvencio[]): Map<
   const map = new Map<
     string,
     {
+      key: string;
       beneficiari_nif: string;
       beneficiari_nom: string;
       total: number;
@@ -101,10 +149,11 @@ function groupByBeneficiari(subvencions: CaibSubvencio[]): Map<
   >();
 
   for (const s of subvencions) {
-    const key = s.beneficiari_nif !== "" ? s.beneficiari_nif : `NOM:${s.beneficiari_nom}`;
+    const key = beneficiariKey(s);
     if (!map.has(key)) {
       map.set(key, {
-        beneficiari_nif: key,
+        key,
+        beneficiari_nif: beneficiariId(s),
         beneficiari_nom: s.beneficiari_nom,
         total: 0,
         count: 0,
@@ -185,12 +234,7 @@ export async function fetchTotalAmount(): Promise<number> {
 
 export async function fetchUniqueBeneficiaris(): Promise<number> {
   const subvencions = getSubvencions().filter(GRANTED);
-  const keys = new Set(
-    subvencions.map((s) =>
-      s.beneficiari_nif !== "" ? s.beneficiari_nif : `NOM:${s.beneficiari_nom}`
-    )
-  );
-  return keys.size;
+  return new Set(subvencions.map(beneficiariKey)).size;
 }
 
 // ---------------------------------------------------------------------------
@@ -294,7 +338,7 @@ export async function fetchBeneficiaris(
   if (needsCurrentYear) {
     currentYearTotals = new Map();
     for (const s of subvencions.filter((s) => s.year === currentYear)) {
-      const key = s.beneficiari_nif !== "" ? s.beneficiari_nif : `NOM:${s.beneficiari_nom}`;
+      const key = beneficiariKey(s);
       const prev = currentYearTotals.get(key) ?? 0;
       currentYearTotals.set(key, prev + s.import_concedit);
     }
@@ -323,15 +367,15 @@ export async function fetchBeneficiaris(
     case "current_year-desc":
       entries.sort(
         (a, b) =>
-          (currentYearTotals!.get(b.beneficiari_nif) ?? 0) -
-          (currentYearTotals!.get(a.beneficiari_nif) ?? 0)
+          (currentYearTotals!.get(b.key) ?? 0) -
+          (currentYearTotals!.get(a.key) ?? 0)
       );
       break;
     case "current_year-asc":
       entries.sort(
         (a, b) =>
-          (currentYearTotals!.get(a.beneficiari_nif) ?? 0) -
-          (currentYearTotals!.get(b.beneficiari_nif) ?? 0)
+          (currentYearTotals!.get(a.key) ?? 0) -
+          (currentYearTotals!.get(b.key) ?? 0)
       );
       break;
     default:
@@ -345,8 +389,8 @@ export async function fetchBeneficiaris(
 
   return entries.slice(offset, offset + limit).map((e) => {
     const cyTotal = currentYearTotals
-      ? (currentYearTotals.get(e.beneficiari_nif) ?? 0)
-      : (currentYearMap?.get(e.beneficiari_nif)?.total ?? 0);
+      ? (currentYearTotals.get(e.key) ?? 0)
+      : (currentYearMap?.get(e.key)?.total ?? 0);
     return {
       beneficiari_nif: e.beneficiari_nif,
       beneficiari_nom: e.beneficiari_nom,
@@ -374,13 +418,14 @@ export async function fetchBeneficiarisCount(search?: string): Promise<number> {
   return entries.length;
 }
 
+/** Ids with their own URL (sitemap). Masked NIFs are left out: they don't identify anyone. */
 export async function fetchBeneficiariIdsPage(
   offset = 0,
   limit = DEFAULT_PAGE_SIZE
 ): Promise<string[]> {
   const subvencions = getSubvencions().filter(GRANTED);
   const map = groupByBeneficiari(subvencions);
-  const ids = Array.from(map.keys());
+  const ids = Array.from(map.keys()).filter((id) => !isMaskedNif(id));
   ids.sort();
   return ids.slice(offset, offset + limit);
 }
@@ -396,24 +441,9 @@ export async function fetchBeneficiariDetail(
   beneficiari: BeneficiariAggregation;
   yearly: BeneficiariYearAggregation[];
 }> {
-  let subvencions = getSubvencions()
-    .filter(GRANTED)
-    .filter((s) => {
-      const key =
-        s.beneficiari_nif !== "" ? s.beneficiari_nif : `NOM:${s.beneficiari_nom}`;
-      return key === id;
-    });
+  const subvencions = filterByBeneficiari(getSubvencions().filter(GRANTED), id, name);
 
-  if (name && subvencions.length === 0) {
-    const nameLower = name.toLowerCase();
-    subvencions = getSubvencions()
-      .filter(GRANTED)
-      .filter((s) => s.beneficiari_nom.toLowerCase().includes(nameLower));
-  }
-
-  const map = groupByBeneficiari(subvencions);
-  const entry =
-    map.get(id) || (map.size > 0 ? Array.from(map.values())[0] : null);
+  const entry = groupByBeneficiari(subvencions).values().next().value;
 
   if (!entry) {
     return {
@@ -456,20 +486,7 @@ export async function fetchBeneficiariSubvencions(
   offset = 0,
   limit = DEFAULT_PAGE_SIZE
 ): Promise<Subvencio[]> {
-  let subvencions = getSubvencions()
-    .filter(GRANTED)
-    .filter((s) => {
-      const key =
-        s.beneficiari_nif !== "" ? s.beneficiari_nif : `NOM:${s.beneficiari_nom}`;
-      return key === id;
-    });
-
-  if (name && subvencions.length === 0) {
-    const nameLower = name.toLowerCase();
-    subvencions = getSubvencions()
-      .filter(GRANTED)
-      .filter((s) => s.beneficiari_nom.toLowerCase().includes(nameLower));
-  }
+  const subvencions = filterByBeneficiari(getSubvencions().filter(GRANTED), id, name);
 
   subvencions.sort((a, b) => compareDateDesc(a.data_concessio, b.data_concessio));
   return subvencions.slice(offset, offset + limit).map(toSubvencio);
@@ -479,20 +496,7 @@ export async function fetchBeneficiariSubvencionsCount(
   id: string,
   name?: string
 ): Promise<number> {
-  let subvencions = getSubvencions()
-    .filter(GRANTED)
-    .filter((s) => {
-      const key =
-        s.beneficiari_nif !== "" ? s.beneficiari_nif : `NOM:${s.beneficiari_nom}`;
-      return key === id;
-    });
-
-  if (name && subvencions.length === 0) {
-    const nameLower = name.toLowerCase();
-    subvencions = getSubvencions()
-      .filter(GRANTED)
-      .filter((s) => s.beneficiari_nom.toLowerCase().includes(nameLower));
-  }
+  const subvencions = filterByBeneficiari(getSubvencions().filter(GRANTED), id, name);
 
   return subvencions.length;
 }
@@ -501,20 +505,7 @@ export async function fetchBeneficiariLastGrantDate(
   id: string,
   name?: string
 ): Promise<string | undefined> {
-  let subvencions = getSubvencions()
-    .filter(GRANTED)
-    .filter((s) => {
-      const key =
-        s.beneficiari_nif !== "" ? s.beneficiari_nif : `NOM:${s.beneficiari_nom}`;
-      return key === id;
-    });
-
-  if (name && subvencions.length === 0) {
-    const nameLower = name.toLowerCase();
-    subvencions = getSubvencions()
-      .filter(GRANTED)
-      .filter((s) => s.beneficiari_nom.toLowerCase().includes(nameLower));
-  }
+  const subvencions = filterByBeneficiari(getSubvencions().filter(GRANTED), id, name);
 
   if (subvencions.length === 0) return undefined;
   subvencions.sort((a, b) => compareDateDesc(a.data_concessio, b.data_concessio));
@@ -526,20 +517,7 @@ export async function fetchBeneficiariTopOrgans(
   name?: string,
   limit = 10
 ): Promise<OrganAggregation[]> {
-  let subvencions = getSubvencions()
-    .filter(GRANTED)
-    .filter((s) => {
-      const key =
-        s.beneficiari_nif !== "" ? s.beneficiari_nif : `NOM:${s.beneficiari_nom}`;
-      return key === id;
-    });
-
-  if (name && subvencions.length === 0) {
-    const nameLower = name.toLowerCase();
-    subvencions = getSubvencions()
-      .filter(GRANTED)
-      .filter((s) => s.beneficiari_nom.toLowerCase().includes(nameLower));
-  }
+  const subvencions = filterByBeneficiari(getSubvencions().filter(GRANTED), id, name);
 
   const map = groupByOrgan(subvencions);
   const entries = Array.from(map.values())
@@ -854,7 +832,7 @@ export async function fetchSubvencions(
     subvencions = subvencions.filter((s) => s.year === yr);
   }
   if (departament) {
-    subvencions = subvencions.filter((s) => s.departament === departament);
+    subvencions = filterByDepartament(subvencions, departament);
   }
   if (instrument) {
     subvencions = subvencions.filter((s) => s.instrument === instrument);
@@ -872,9 +850,8 @@ export async function fetchSubvencions(
     }
   }
   if (nif) {
-    subvencions = subvencions.filter((s) => s.beneficiari_nif === nif);
-  }
-  if (beneficiariNom) {
+    subvencions = filterByBeneficiari(subvencions, nif, beneficiariNom);
+  } else if (beneficiariNom) {
     const q = beneficiariNom.toLowerCase();
     subvencions = subvencions.filter((s) =>
       s.beneficiari_nom.toLowerCase().includes(q)
@@ -943,7 +920,7 @@ export async function fetchSubvencionsCount(
     subvencions = subvencions.filter((s) => s.year === yr);
   }
   if (departament) {
-    subvencions = subvencions.filter((s) => s.departament === departament);
+    subvencions = filterByDepartament(subvencions, departament);
   }
   if (instrument) {
     subvencions = subvencions.filter((s) => s.instrument === instrument);
@@ -961,9 +938,8 @@ export async function fetchSubvencionsCount(
     }
   }
   if (nif) {
-    subvencions = subvencions.filter((s) => s.beneficiari_nif === nif);
-  }
-  if (beneficiariNom) {
+    subvencions = filterByBeneficiari(subvencions, nif, beneficiariNom);
+  } else if (beneficiariNom) {
     const q = beneficiariNom.toLowerCase();
     subvencions = subvencions.filter((s) =>
       s.beneficiari_nom.toLowerCase().includes(q)
@@ -1035,7 +1011,7 @@ export async function fetchSubvencionsByBeneficiaris(
   }
 
   if (departament) {
-    subvencions = subvencions.filter((s) => s.departament === departament);
+    subvencions = filterByDepartament(subvencions, departament);
   }
 
   if (dateFrom) {
@@ -1092,7 +1068,7 @@ export async function fetchSubvencionsByBeneficiarisCount(
   }
 
   if (departament) {
-    subvencions = subvencions.filter((s) => s.departament === departament);
+    subvencions = filterByDepartament(subvencions, departament);
   }
 
   if (dateFrom) {
@@ -1138,7 +1114,7 @@ export async function fetchSubvencionsByBeneficiarisSummary(
   }
 
   if (departament) {
-    subvencions = subvencions.filter((s) => s.departament === departament);
+    subvencions = filterByDepartament(subvencions, departament);
   }
 
   if (dateFrom) {

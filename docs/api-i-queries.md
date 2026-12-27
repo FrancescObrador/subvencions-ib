@@ -4,7 +4,7 @@
 
 ### 1. CAIB subvencions CSV (font principal)
 
-- **URL descàrrega:** `https://intranet.caib.es/opendatacataleg/dataset/fcdd06a9-bb2e-4b5b-bf3b-a3d48d208e6e/resource/3b7c5819-57ec-47fe-8594-d3a0a1985e49/download/concessions_subvencions_ca.csv`
+- **URL descàrrega:** `https://intranet.caib.es/opendatacataleg/files/dataset/transparencia/TRA__concessions_subvencions_ca.csv`
 - **Dataset:** `https://intranet.caib.es/opendatacataleg/dataset/fcdd06a9-bb2e-4b5b-bf3b-a3d48d208e6e`
 - **Nom oficial:** Concessions Subvencions Comunitat Autònoma Illes Balears
 - **Cobertura:** Totes les subvencions i ajuts concedits per la CAIB i publicats al BDNS (Base de Dades Nacional de Subvencions)

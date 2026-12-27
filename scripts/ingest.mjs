@@ -19,7 +19,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
 
 const CAIB_CSV_URL =
-  "https://intranet.caib.es/opendatacataleg/dataset/fcdd06a9-bb2e-4b5b-bf3b-a3d48d208e6e/resource/3b7c5819-57ec-47fe-8594-d3a0a1985e49/download/concessions_subvencions_ca.csv";
+  "https://intranet.caib.es/opendatacataleg/files/dataset/transparencia/TRA__concessions_subvencions_ca.csv";
 
 // On Vercel, download the pre-built JSON from GitHub Releases instead of
 // fetching + parsing the raw CSV from the CAIB server (which is unreliable
@@ -29,6 +29,18 @@ const GITHUB_JSON_URL =
 
 const OUTPUT_DIR = join(ROOT, "data", "caib");
 const OUTPUT_PATH = join(OUTPUT_DIR, "subvencions.json");
+
+const EXPECTED_COLUMNS = [
+  "Departament",
+  "Convocatòria",
+  "Bases reguladores",
+  "Codi de concessió",
+  "Data de concessió",
+  "CIF/NIF Beneficiari",
+  "Nom Beneficiari",
+  "Import",
+  "Instrument",
+];
 
 /** Download a URL and return the full body as a Buffer */
 function download(url, redirectCount = 0) {
@@ -116,6 +128,30 @@ function splitLine(line) {
   return fields;
 }
 
+/** Columns are read by position: stop if the publisher renames or moves any of them. */
+function assertHeader(headerLine) {
+  const norm = (s) =>
+    (s ?? "").normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toUpperCase();
+  const header = splitLine(headerLine).map(norm);
+  const bad = Object.entries(EXPECTED_COLUMNS).filter(([i, name]) => header[i] !== norm(name));
+  if (bad.length > 0) {
+    throw new Error(
+      `Unexpected CSV header: ${bad.map(([i, name]) => `#${i} "${name}" -> "${header[i]}"`).join("; ")}`
+    );
+  }
+}
+
+/**
+ * Refuse an empty or truncated download. 164,852 rows in Dec 2026; the floor is
+ * low because the published release (July 2026) is about 30% smaller.
+ */
+const MIN_ROWS = 80000;
+function assertComplete(rows) {
+  if (!(rows.length >= MIN_ROWS)) {
+    throw new Error(`Only ${rows.length} rows, expected at least ${MIN_ROWS}`);
+  }
+}
+
 /** Download pre-built JSON from GitHub Releases and write it directly */
 async function mainFromGithub() {
   console.log("CAIB Subvencions Ingest (Vercel mode)");
@@ -129,6 +165,8 @@ async function mainFromGithub() {
   console.log(
     `Downloaded ${(buffer.length / 1024 / 1024).toFixed(1)} MB in ${elapsed}s`
   );
+
+  assertComplete(JSON.parse(buffer.toString("utf-8")));
 
   mkdirSync(OUTPUT_DIR, { recursive: true });
   writeFileSync(OUTPUT_PATH, buffer);
@@ -155,6 +193,8 @@ async function mainFromCaib() {
   const text = buffer.toString("utf-8");
   const lines = text.split(/\r?\n/);
   console.log(`Total lines (including header): ${lines.length}`);
+
+  assertHeader(lines[0].replace(/^\uFEFF/, ""));
 
   // Skip header row (index 0)
   const dataLines = lines.slice(1);
@@ -230,6 +270,8 @@ async function mainFromCaib() {
   console.log(`  Skipped (no identity):      ${skippedNoIdentity.toLocaleString()}`);
   console.log(`  Skipped (zero/no amount):   ${skippedNoAmount.toLocaleString()}`);
   console.log(`  Skipped (parse error):      ${skippedParseError.toLocaleString()}`);
+
+  assertComplete(subvencions);
 
   // Ensure output directory exists
   mkdirSync(OUTPUT_DIR, { recursive: true });

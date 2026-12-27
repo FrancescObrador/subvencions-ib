@@ -20,7 +20,7 @@ pnpm lint        # Run ESLint
 pnpm doctor      # React Doctor checks
 ```
 
-No test framework is configured — there are no unit tests.
+`pnpm test` runs `tests/*.test.mjs` with `node --test` (synthetic data; needs Node 22.18+).
 
 **Important:** `pnpm dev` does NOT run ingest automatically. Run `pnpm ingest` at least once first, otherwise the app shows empty data.
 
@@ -41,12 +41,12 @@ Without these, BORME data (administrator/person search) is silently disabled —
 ### Data source
 
 **CAIB subvencions CSV** — Concessions de subvencions de la Comunitat Autònoma de les Illes Balears.
-- **URL:** `https://intranet.caib.es/opendatacataleg/dataset/fcdd06a9-bb2e-4b5b-bf3b-a3d48d208e6e/resource/3b7c5819-57ec-47fe-8594-d3a0a1985e49/download/concessions_subvencions_ca.csv`
+- **URL:** `https://intranet.caib.es/opendatacataleg/files/dataset/transparencia/TRA__concessions_subvencions_ca.csv`
 - **Dataset page:** `https://intranet.caib.es/opendatacataleg/dataset/fcdd06a9-bb2e-4b5b-bf3b-a3d48d208e6e`
-- **Format:** semicolon-separated, UTF-8, ~29.8 MB, updated quarterly. Amounts are already plain floats.
+- **Format:** semicolon-separated, UTF-8, ~60 MB, updated quarterly. Amounts are already plain floats.
 - **Columns:** `Departament;Convocatòria;Bases reguladores;Codi de concessió;Data de concessió;CIF/NIF Beneficiari;Nom Beneficiari;Import;Instrument`
-- **Coverage:** All subsidies/grants published by the CAIB to the BDNS (Base de Dades Nacional de Subvencions). ~86.000 records.
-- **NIF masking:** Natural persons have partially masked NIFs (e.g., `****8850*`).
+- **Coverage:** All subsidies/grants published by the CAIB to the BDNS (Base de Dades Nacional de Subvencions). ~165.000 records (Dec 2026, from 2022 on).
+- **NIF masking:** Natural persons have partially masked NIFs (`***8850**` or `****8850*`). Different people share the same masked NIF: always identify them by NIF + name.
 - `scripts/ingest.mjs` downloads it, parses it, writes `data/caib/subvencions.json` (gitignored)
 - `src/lib/caib-data.ts` loads it at startup (module-level singleton, server-side only)
 - All queries in `src/lib/api.ts` are pure JavaScript array operations — no network calls at runtime

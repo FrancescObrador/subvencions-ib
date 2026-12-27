@@ -26,12 +26,13 @@ import BeneficiariSubvencionsExplorer from "@/components/company/BeneficiariSubv
 import SharePageButton from "@/components/ui/SharePageButton";
 import BormeSummaryCard from "@/components/company/BormeSummaryCard";
 import { loadAdminHistory } from "@/lib/borme";
+import { buildBeneficiariHref } from "@/lib/beneficiari-identity";
 
 export const revalidate = 21600;
 
 interface Props {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ name?: string }>;
+  searchParams: Promise<{ name?: string | string[] }>;
 }
 
 const getBeneficiariDetail = cache(async (id: string, beneficiariName?: string) =>
@@ -40,7 +41,7 @@ const getBeneficiariDetail = cache(async (id: string, beneficiariName?: string) 
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { id } = await params;
-  const { name } = await searchParams;
+  const name = [(await searchParams).name].flat()[0];
   const decodedId = decodeURIComponent(id);
   const { beneficiari } = await getBeneficiariDetail(decodedId, name);
   const beneficiariName = beneficiari?.beneficiari_nom || decodedId;
@@ -53,12 +54,11 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       )} subvencions públiques a ${beneficiariName}.`
     : `Detall de les subvencions públiques rebudes per ${beneficiariName}.`;
 
-  const entityPath = `/beneficiaris/${encodeURIComponent(canonicalId)}`;
   return buildEntityMetadata({
     title: beneficiariName,
     description,
-    path: entityPath,
-    imagePath: `${entityPath}/opengraph-image`,
+    path: buildBeneficiariHref(canonicalId, beneficiariName),
+    imagePath: "/opengraph-image",
     imageAlt: `Resum de subvencions de ${beneficiariName}`,
     keywords: [
       beneficiariName,
@@ -72,7 +72,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 export default async function BeneficiariDetailPage({ params, searchParams }: Props) {
   const { id } = await params;
-  const { name } = await searchParams;
+  const name = [(await searchParams).name].flat()[0];
   const decodedId = decodeURIComponent(id);
 
   const [{ beneficiari, yearly }, subvencions, subvencionsCount, topOrgans, lastGrantDate] = await Promise.all([
@@ -86,7 +86,7 @@ export default async function BeneficiariDetailPage({ params, searchParams }: Pr
   const adminHistory = await loadAdminHistory(decodedId);
   const hasBormeData = Boolean(adminHistory && adminHistory.spans.length > 0);
 
-  if (!beneficiari) {
+  if (subvencionsCount === 0) {
     return (
       <div className="max-w-7xl mx-auto px-4 py-8">
         <p className="text-gray-500">No s&apos;ha trobat el beneficiari.</p>
@@ -109,7 +109,7 @@ export default async function BeneficiariDetailPage({ params, searchParams }: Pr
   const currentYearAmountSubtitle = currentYearRow
     ? `Total històric: ${formatCompactNumber(totalAmount)}`
     : `Sense dades ${currentYear}. Total històric: ${formatCompactNumber(totalAmount)}`;
-  const entityPath = `/beneficiaris/${encodeURIComponent(beneficiari.beneficiari_nif)}`;
+  const entityPath = buildBeneficiariHref(beneficiari.beneficiari_nif, beneficiari.beneficiari_nom);
   const beneficiariDescription = `${formatCompactNumber(totalAmount)} concedits en ${formatNumber(numSubvencions)} subvencions públiques a ${beneficiari.beneficiari_nom}.`;
   const jsonLd = buildEntityJsonLdGraph(
     buildEntityPrimaryJsonLd({

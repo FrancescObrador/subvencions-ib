@@ -1,6 +1,6 @@
-# contractes.ib
+# subvencions.ib
 
-Anàlisi independent de la contractació pública a les Illes Balears.
+Anàlisi independent de les subvencions públiques a les Illes Balears.
 
 **Aquesta no és una web oficial del govern.** Les dades provenen del [Portal de Dades Obertes del Govern de les Illes Balears (CAIB)](https://intranet.caib.es/opendatacataleg/) i es mostren amb finalitat informativa.
 
@@ -45,12 +45,12 @@ També es suporta `TURSO_AUTH_TOKEN` com a alternativa a `TURSO_TOKEN`.
 
 ## Font de dades
 
-Les dades de contractació provenen del conjunt de dades [Contractes de la Comunitat Autònoma de les Illes Balears](https://intranet.caib.es/opendatacataleg/dataset/c992354b-7546-4280-a144-6211f6ecfed4) publicat pel Govern de les Illes Balears (CAIB).
+Les dades provenen del conjunt de dades [Concessions de subvencions](https://intranet.caib.es/opendatacataleg/dataset/fcdd06a9-bb2e-4b5b-bf3b-a3d48d208e6e) publicat pel Govern de les Illes Balears (CAIB).
 
-- **Format:** CSV separat per punt i coma, separador decimal coma, UTF-8
-- **Mida:** ~16 MB (~70.000+ registres)
+- **Format:** CSV separat per punt i coma, UTF-8
+- **Mida:** ~60 MB (~165.000 registres, desembre 2026)
 - **Actualització:** Trimestral
-- **URL directa:** `https://intranet.caib.es/opendatacataleg/dataset/c992354b-7546-4280-a144-6211f6ecfed4/resource/34ea0416-90fb-43cc-a866-4933cc6ce6e1/download/contractes_ca.csv`
+- **URL directa:** `https://intranet.caib.es/opendatacataleg/files/dataset/transparencia/TRA__concessions_subvencions_ca.csv`
 
 ## Desplegament
 
