@@ -23,6 +23,7 @@ import {
   isMaskedNif,
   normalizeBeneficiariName,
 } from "./beneficiari-identity";
+import { searchMatcher } from "./search";
 
 // ---------------------------------------------------------------------------
 // Internal types
@@ -89,8 +90,8 @@ function filterByDepartament(
   if (getSubvencions().some((s) => s.departament === departament)) {
     return subvencions.filter((s) => s.departament === departament);
   }
-  const q = departament.toLowerCase();
-  return subvencions.filter((s) => s.departament.toLowerCase().includes(q));
+  const matches = searchMatcher(departament);
+  return subvencions.filter((s) => matches(s.departament));
 }
 
 /** Convert a CaibSubvencio to the public Subvencio interface. */
@@ -325,12 +326,8 @@ export async function fetchBeneficiaris(
   let entries = Array.from(map.values());
 
   if (search) {
-    const q = search.toLowerCase();
-    entries = entries.filter(
-      (e) =>
-        e.beneficiari_nom.toLowerCase().includes(q) ||
-        e.beneficiari_nif.toLowerCase().includes(q)
-    );
+    const matches = searchMatcher(search);
+    entries = entries.filter((e) => matches(e.beneficiari_nom, e.beneficiari_nif));
   }
 
   const needsCurrentYear = sort.startsWith("current_year");
@@ -407,12 +404,8 @@ export async function fetchBeneficiarisCount(search?: string): Promise<number> {
   let entries = Array.from(map.values());
 
   if (search) {
-    const q = search.toLowerCase();
-    entries = entries.filter(
-      (e) =>
-        e.beneficiari_nom.toLowerCase().includes(q) ||
-        e.beneficiari_nif.toLowerCase().includes(q)
-    );
+    const matches = searchMatcher(search);
+    entries = entries.filter((e) => matches(e.beneficiari_nom, e.beneficiari_nif));
   }
 
   return entries.length;
@@ -594,8 +587,8 @@ export async function fetchOrgans(
   let entries = Array.from(map.values());
 
   if (search) {
-    const q = search.toLowerCase();
-    entries = entries.filter((e) => e.departament.toLowerCase().includes(q));
+    const matches = searchMatcher(search);
+    entries = entries.filter((e) => matches(e.departament));
   }
 
   const needsCurrentYear =
@@ -670,8 +663,8 @@ export async function fetchOrgansCount(search?: string): Promise<number> {
   let entries = Array.from(map.values());
 
   if (search) {
-    const q = search.toLowerCase();
-    entries = entries.filter((e) => e.departament.toLowerCase().includes(q));
+    const matches = searchMatcher(search);
+    entries = entries.filter((e) => matches(e.departament));
   }
 
   return entries.length;
@@ -864,13 +857,9 @@ export async function fetchSubvencions(
     );
   }
   if (search) {
-    const q = search.toLowerCase();
-    subvencions = subvencions.filter(
-      (s) =>
-        s.beneficiari_nom.toLowerCase().includes(q) ||
-        s.convocatoria.toLowerCase().includes(q) ||
-        s.departament.toLowerCase().includes(q) ||
-        s.codi_concessio.toLowerCase().includes(q)
+    const matches = searchMatcher(search);
+    subvencions = subvencions.filter((s) =>
+      matches(s.beneficiari_nom, s.convocatoria, s.departament, s.codi_concessio)
     );
   }
 
@@ -952,13 +941,9 @@ export async function fetchSubvencionsCount(
     );
   }
   if (search) {
-    const q = search.toLowerCase();
-    subvencions = subvencions.filter(
-      (s) =>
-        s.beneficiari_nom.toLowerCase().includes(q) ||
-        s.convocatoria.toLowerCase().includes(q) ||
-        s.departament.toLowerCase().includes(q) ||
-        s.codi_concessio.toLowerCase().includes(q)
+    const matches = searchMatcher(search);
+    subvencions = subvencions.filter((s) =>
+      matches(s.beneficiari_nom, s.convocatoria, s.departament, s.codi_concessio)
     );
   }
 

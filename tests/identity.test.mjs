@@ -59,3 +59,12 @@ test("a full NIF keeps every spelling of the name, and departament filter accept
   assert.equal(await api.fetchSubvencionsCount({ departament: "Conselleria A" }), 7);
   assert.equal(await api.fetchSubvencionsCount({ departament: "a i b" }), 1);
 });
+
+test("search ignores accents, case and word order", async () => {
+  const { searchMatcher } = await import(`${SRC}lib/search.ts`);
+  assert.equal(searchMatcher("balears educacio")("Conselleria d'Educació", "Illes Balears"), true);
+  assert.equal(searchMatcher("COLLEGI")("Col·legi públic"), true);
+  assert.equal(searchMatcher("educació sanitat")("Conselleria d'Educació"), false);
+  assert.equal(await api.fetchSubvencionsCount({ search: "sola persóna" }), 1);
+  assert.equal(await api.fetchBeneficiarisCount("sl empresa"), 1);
+});
