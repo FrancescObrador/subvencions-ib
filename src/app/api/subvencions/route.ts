@@ -4,13 +4,12 @@ import {
   API_ROUTE_S_MAXAGE_SECONDS,
   API_ROUTE_STALE_WHILE_REVALIDATE_SECONDS,
 } from "@/config/constants";
-
-function csvEscape(value: unknown): string {
-  // The leading quote stops spreadsheets from running third-party text as a formula.
-  const str = value == null ? "" : String(value).replace(/^(?:[=+@\t\r]|-(?![\d.]+$))/, "'$&");
-  if (/[",\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
-  return str;
-}
+import {
+  csvEscape,
+  parseSafePage,
+  pickFromRecord,
+  sanitizeSearchParam,
+} from "@/lib/request-utils";
 
 function toSubvencionsCsv(
   rows: Awaited<ReturnType<typeof fetchSubvencions>>
@@ -56,20 +55,19 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const format = searchParams.get("format");
   const sortKey = searchParams.get("sort") || undefined;
-  const sortOpts = sortKey ? SORT_MAP[sortKey] : undefined;
-  const parsedPage = parseInt(searchParams.get("page") || "1", 10);
-  const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const sortOpts = pickFromRecord(SORT_MAP, sortKey);
+  const page = parseSafePage(searchParams.get("page"));
 
   const filters = {
-    year: searchParams.get("year") || undefined,
-    departament: searchParams.get("departament") || undefined,
-    instrument: searchParams.get("instrument") || undefined,
-    amountMin: searchParams.get("amountMin") || undefined,
-    amountMax: searchParams.get("amountMax") || undefined,
-    nif: searchParams.get("nif") || undefined,
-    beneficiari_nom: searchParams.get("beneficiari_nom") || undefined,
-    convocatoria: searchParams.get("convocatoria") || undefined,
-    search: searchParams.get("search") || undefined,
+    year: sanitizeSearchParam(searchParams.get("year"), 4) || undefined,
+    departament: sanitizeSearchParam(searchParams.get("departament"), 160) || undefined,
+    instrument: sanitizeSearchParam(searchParams.get("instrument"), 120) || undefined,
+    amountMin: sanitizeSearchParam(searchParams.get("amountMin"), 20) || undefined,
+    amountMax: sanitizeSearchParam(searchParams.get("amountMax"), 20) || undefined,
+    nif: sanitizeSearchParam(searchParams.get("nif"), 80) || undefined,
+    beneficiari_nom: sanitizeSearchParam(searchParams.get("beneficiari_nom"), 160) || undefined,
+    convocatoria: sanitizeSearchParam(searchParams.get("convocatoria"), 160) || undefined,
+    search: sanitizeSearchParam(searchParams.get("search")) || undefined,
     page,
     ...(sortOpts && { orderBy: sortOpts.orderBy, orderDir: sortOpts.orderDir }),
   };

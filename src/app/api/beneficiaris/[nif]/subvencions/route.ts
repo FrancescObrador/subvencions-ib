@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchSubvencions, fetchSubvencionsCount } from "@/lib/api";
+import { ANONYMOUS_ID } from "@/lib/beneficiari-identity";
 import {
   API_ROUTE_S_MAXAGE_SECONDS,
   API_ROUTE_STALE_WHILE_REVALIDATE_SECONDS,
 } from "@/config/constants";
+import {
+  parseSafePage,
+  pickFromRecord,
+  safeDecodeURIComponent,
+  sanitizeSearchParam,
+} from "@/lib/request-utils";
 
 interface Props {
   params: Promise<{ nif: string }>;
@@ -18,18 +25,29 @@ const SORT_MAP: Record<string, { orderBy: string; orderDir: "ASC" | "DESC" }> = 
 
 export async function GET(request: NextRequest, { params }: Props) {
   const { nif } = await params;
-  const decodedNif = decodeURIComponent(nif);
+  const decodedNif = safeDecodeURIComponent(nif);
+  if (!decodedNif) {
+    return NextResponse.json(
+      { error: "Paràmetre invàlid" },
+      { status: 400, headers: { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" } }
+    );
+  }
+  if (decodedNif.trim().toUpperCase() === ANONYMOUS_ID) {
+    return NextResponse.json(
+      { data: [], total: 0 },
+      { status: 404, headers: { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" } }
+    );
+  }
 
   const { searchParams } = request.nextUrl;
   const sortKey = searchParams.get("sort") || undefined;
-  const sortOpts = sortKey ? SORT_MAP[sortKey] : undefined;
-  const parsedPage = parseInt(searchParams.get("page") || "1", 10);
-  const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const sortOpts = pickFromRecord(SORT_MAP, sortKey);
+  const page = parseSafePage(searchParams.get("page"));
 
   const filters = {
     nif: decodedNif,
-    departament: searchParams.get("departament") || undefined,
-    beneficiari_nom: searchParams.get("beneficiari_nom") || undefined,
+    departament: sanitizeSearchParam(searchParams.get("departament"), 160) || undefined,
+    beneficiari_nom: sanitizeSearchParam(searchParams.get("beneficiari_nom"), 160) || undefined,
     page,
     ...(sortOpts && { orderBy: sortOpts.orderBy, orderDir: sortOpts.orderDir }),
   };

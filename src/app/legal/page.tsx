@@ -66,8 +66,10 @@ export default function LegalPage() {
           reutilitza aquesta informació. Només en queden les dades de l&apos;ajut: convocatòria, bases, departament, instrument, data i import.
         </p>
         <p>
-          Sí que mostrem el nom i el NIF de les entitats. Si el nom d&apos;una entitat (per exemple, una
-          comunitat de béns) inclou el d&apos;una persona, pots demanar que el retirem.
+          Sí que mostrem el nom i el NIF de les entitats amb personalitat jurídica plena (per exemple, SL, SA,
+          fundacions o administracions). Les comunitats de béns, herències jacents (NIF E) i societats civils
+          (NIF J) també s&apos;anonimitzen perquè sovint inclouen noms de persones físiques. Si detectes
+          qualsevol dada personal residual, pots demanar que la retirem.
         </p>
       </Section>
 

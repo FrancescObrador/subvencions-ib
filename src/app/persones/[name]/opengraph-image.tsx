@@ -1,9 +1,13 @@
 import { ImageResponse } from "next/og";
+import { SITE_NAME, isPersonPagesEnabled } from "@/config/constants";
 import { loadPersonProfile, getPersonAwardeeTargets } from "@/lib/borme";
 import { fetchSubvencionsByBeneficiarisSummary } from "@/lib/api";
+import { ANONYMOUS_ID } from "@/lib/beneficiari-identity";
+import { safeDecodeURIComponent } from "@/lib/request-utils";
 import { formatCompactNumber, formatNumber } from "@/lib/utils";
 import { formatPersonDisplayName } from "@/lib/person-utils";
 
+export const revalidate = 21600;
 export const size = {
   width: 1200,
   height: 630,
@@ -11,28 +15,50 @@ export const size = {
 
 export const contentType = "image/png";
 
+const IMAGE_HEADERS = {
+  "X-Robots-Tag": "noindex, nofollow",
+  "Cache-Control": "public, max-age=21600, s-maxage=21600, stale-while-revalidate=86400",
+};
+
+const ERROR_HEADERS = {
+  "X-Robots-Tag": "noindex, nofollow",
+  "Cache-Control": "no-store",
+};
+
 interface Props {
   params: Promise<{ name: string }> | { name: string };
 }
 
 export default async function Image({ params }: Props) {
+  if (!isPersonPagesEnabled()) {
+    return new Response("Not Found", { status: 404, headers: ERROR_HEADERS });
+  }
+
   const { name } = await Promise.resolve(params);
-  const decodedName = decodeURIComponent(name);
+  const decodedName = safeDecodeURIComponent(name);
+  if (!decodedName) {
+    return new Response("Bad Request", { status: 400, headers: ERROR_HEADERS });
+  }
   const profile = await loadPersonProfile(decodedName);
+  if (!profile) {
+    return new Response("Not Found", { status: 404, headers: ERROR_HEADERS });
+  }
 
-  const displayName = formatPersonDisplayName(profile?.person_name || decodedName);
-  const numCompanies = profile?.num_companies || 0;
+  const rawDisplayName = formatPersonDisplayName(profile.person_name);
+  const displayName = rawDisplayName.length > 60 ? `${rawDisplayName.slice(0, 57)}...` : rawDisplayName;
+  const numCompanies = profile.num_companies || 0;
 
-  const targets = profile ? getPersonAwardeeTargets(profile) : { nifs: [], companyNames: [] };
-  const contractsSummary =
-    targets.nifs.length > 0
-      ? await fetchSubvencionsByBeneficiarisSummary({ nifs: targets.nifs })
+  const targets = getPersonAwardeeTargets(profile);
+  const allowedNifs = targets.nifs.filter((n) => n.trim().toUpperCase() !== ANONYMOUS_ID);
+  const summary =
+    allowedNifs.length > 0
+      ? await fetchSubvencionsByBeneficiarisSummary({ nifs: allowedNifs })
       : { total: 0, totalAmount: 0 };
 
   const stats = [
-    { value: formatNumber(numCompanies), label: "Empreses vinculades" },
-    { value: formatNumber(contractsSummary.total), label: "Contractes vinculats" },
-    { value: formatCompactNumber(contractsSummary.totalAmount), label: "Import total" },
+    { value: formatNumber(numCompanies), label: "Entitats vinculades" },
+    { value: formatNumber(summary.total), label: "Subvencions vinculades" },
+    { value: formatCompactNumber(summary.totalAmount), label: "Import total" },
   ];
 
   return new ImageResponse(
@@ -61,7 +87,6 @@ export default async function Image({ params }: Props) {
             boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
           }}
         >
-          {/* Top: name + subtitle */}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div
               style={{
@@ -94,11 +119,10 @@ export default async function Image({ params }: Props) {
                 fontWeight: 500,
               }}
             >
-              Vinculacions legals i contractació pública a les Illes Balears
+              Vinculacions legals i subvencions públiques a les Illes Balears
             </div>
           </div>
 
-          {/* Middle: stat cards */}
           <div style={{ display: "flex", gap: 20 }}>
             {stats.map((stat) => (
               <div
@@ -131,7 +155,6 @@ export default async function Image({ params }: Props) {
             ))}
           </div>
 
-          {/* Bottom: branding */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <div
@@ -144,16 +167,16 @@ export default async function Image({ params }: Props) {
                 }}
               />
               <div style={{ display: "flex", fontSize: 16, color: "#6B7280" }}>
-                Dades obertes · BORME + Contractació pública
+                Dades obertes · BORME + Subvencions públiques
               </div>
             </div>
             <div style={{ display: "flex", fontSize: 30, fontWeight: 700, color: "#111827" }}>
-              contractes-ib.cat
+              {SITE_NAME}
             </div>
           </div>
         </div>
       </div>
     ),
-    { ...size }
+    { ...size, headers: IMAGE_HEADERS }
   );
 }

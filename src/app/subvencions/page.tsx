@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import SubvencioExplorer from "./SubvencioExplorer";
 import SharePageButton from "@/components/ui/SharePageButton";
 import { fetchSubvencions, fetchSubvencionsCount } from "@/lib/api";
+import { parseSafePage, sanitizeSearchParam } from "@/lib/request-utils";
 
 export const metadata: Metadata = {
   title: "Explorador de subvencions",
@@ -11,27 +12,27 @@ export const metadata: Metadata = {
 
 interface Props {
   searchParams: Promise<{
-    year?: string;
-    departament?: string;
-    instrument?: string;
-    amountMin?: string;
-    amountMax?: string;
-    search?: string;
-    page?: string;
+    year?: string | string[];
+    departament?: string | string[];
+    instrument?: string | string[];
+    amountMin?: string | string[];
+    amountMax?: string | string[];
+    search?: string | string[];
+    page?: string | string[];
   }>;
 }
 
 export default async function SubvencionsPage({ searchParams }: Props) {
   const params = await searchParams;
   const initialFilters = {
-    year: params.year || "",
-    departament: params.departament || "",
-    instrument: params.instrument || "",
-    amountMin: params.amountMin || "",
-    amountMax: params.amountMax || "",
-    search: params.search || "",
+    year: sanitizeSearchParam(params.year, 4),
+    departament: sanitizeSearchParam(params.departament, 160),
+    instrument: sanitizeSearchParam(params.instrument, 120),
+    amountMin: sanitizeSearchParam(params.amountMin, 20),
+    amountMax: sanitizeSearchParam(params.amountMax, 20),
+    search: sanitizeSearchParam(params.search),
   };
-  const initialPage = Math.max(1, parseInt(params.page || "1", 10) || 1);
+  const initialPage = parseSafePage(params.page);
   const queryFilters = {
     year: initialFilters.year || undefined,
     departament: initialFilters.departament || undefined,

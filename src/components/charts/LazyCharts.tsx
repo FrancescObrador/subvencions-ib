@@ -3,8 +3,6 @@
 import dynamic from "next/dynamic";
 import type {
   CompanyAggregation,
-  MinorShareYear,
-  ThresholdBucket,
   YearlyAggregation,
 } from "@/lib/types";
 
@@ -22,16 +20,6 @@ const YearlyTrendChartLazyImpl = dynamic(() => import("@/components/charts/Yearl
   loading: () => <ChartSkeleton className="h-[380px]" />,
 });
 
-const ThresholdChartLazyImpl = dynamic(() => import("@/components/charts/ThresholdChart"), {
-  ssr: false,
-  loading: () => <ChartSkeleton className="h-[400px]" />,
-});
-
-const MinorShareTrendChartLazyImpl = dynamic(() => import("@/components/charts/MinorShareTrendChart"), {
-  ssr: false,
-  loading: () => <ChartSkeleton className="h-[320px]" />,
-});
-
 interface CompanyBarChartProps {
   data: CompanyAggregation[];
 }
@@ -41,14 +29,6 @@ interface YearlyTrendChartProps {
   dataKey?: "total" | "num_subvencions";
   label?: string;
   color?: string;
-}
-
-interface ThresholdChartProps {
-  data: ThresholdBucket[];
-}
-
-interface MinorShareTrendChartProps {
-  data: MinorShareYear[];
 }
 
 export function CompanyBarChartLazy({ data }: CompanyBarChartProps) {
@@ -69,12 +49,4 @@ export function YearlyTrendChartLazy({
       color={color}
     />
   );
-}
-
-export function ThresholdChartLazy({ data }: ThresholdChartProps) {
-  return <ThresholdChartLazyImpl data={data} />;
-}
-
-export function MinorShareTrendChartLazy({ data }: MinorShareTrendChartProps) {
-  return <MinorShareTrendChartLazyImpl data={data} />;
 }

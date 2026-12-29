@@ -24,7 +24,7 @@ import {
   isMaskedNif,
   normalizeBeneficiariName,
 } from "./beneficiari-identity";
-import { searchMatcher } from "./search";
+import { foldText, searchMatcher, searchTokens } from "./search";
 
 // ---------------------------------------------------------------------------
 // Internal types
@@ -84,6 +84,110 @@ function filterByBeneficiari(
   // Check every subvenció, not just `subvencions`: other filters may hide the second person.
   const sharing = getSubvencions().filter(GRANTED).filter((s) => beneficiariId(s) === id);
   return new Set(sharing.map(beneficiariKey)).size === 1 ? rows : [];
+}
+
+// ---------------------------------------------------------------------------
+// Module-level lazy caches (invalidated if dataset reference or year changes)
+// ---------------------------------------------------------------------------
+
+type BeneficiariGroupMap = Map<
+  string,
+  {
+    key: string;
+    beneficiari_nif: string;
+    beneficiari_nom: string;
+    total: number;
+    count: number;
+    yearlyMap: Map<number, { total: number; count: number }>;
+  }
+>;
+type OrganGroupMap = Map<
+  string,
+  {
+    departament: string;
+    total: number;
+    count: number;
+    yearlyMap: Map<number, { total: number; count: number }>;
+  }
+>;
+
+let _cachedSource: CaibSubvencio[] | null = null;
+let _cachedYear = 0;
+let _cachedGranted: CaibSubvencio[] | null = null;
+let _cachedIdentified: CaibSubvencio[] | null = null;
+let _cachedBeneficiariMap: BeneficiariGroupMap | null = null;
+let _cachedBeneficiariCyMap: BeneficiariGroupMap | null = null;
+let _cachedOrganMap: OrganGroupMap | null = null;
+let _cachedOrganCyMap: OrganGroupMap | null = null;
+const _subvencioSearchText = new WeakMap<CaibSubvencio, string>();
+
+function ensureCache() {
+  const source = getSubvencions();
+  const year = new Date().getFullYear();
+  if (_cachedSource === source && _cachedYear === year) return;
+  _cachedSource = source;
+  _cachedYear = year;
+  _cachedGranted = null;
+  _cachedIdentified = null;
+  _cachedBeneficiariMap = null;
+  _cachedBeneficiariCyMap = null;
+  _cachedOrganMap = null;
+  _cachedOrganCyMap = null;
+}
+
+function getGrantedSubvencions(): CaibSubvencio[] {
+  ensureCache();
+  if (!_cachedGranted) _cachedGranted = getSubvencions().filter(GRANTED);
+  return _cachedGranted;
+}
+
+function getIdentifiedSubvencions(): CaibSubvencio[] {
+  ensureCache();
+  if (!_cachedIdentified) _cachedIdentified = getGrantedSubvencions().filter(IDENTIFIED);
+  return _cachedIdentified;
+}
+
+function getCachedBeneficiariMap(): BeneficiariGroupMap {
+  ensureCache();
+  if (!_cachedBeneficiariMap) _cachedBeneficiariMap = groupByBeneficiari(getIdentifiedSubvencions());
+  return _cachedBeneficiariMap;
+}
+
+function getCachedBeneficiariCyMap(): BeneficiariGroupMap {
+  ensureCache();
+  if (!_cachedBeneficiariCyMap) {
+    _cachedBeneficiariCyMap = groupByBeneficiari(
+      getIdentifiedSubvencions().filter((s) => s.year === _cachedYear)
+    );
+  }
+  return _cachedBeneficiariCyMap;
+}
+
+function getCachedOrganMap(): OrganGroupMap {
+  ensureCache();
+  if (!_cachedOrganMap) _cachedOrganMap = groupByOrgan(getGrantedSubvencions());
+  return _cachedOrganMap;
+}
+
+function getCachedOrganCyMap(): OrganGroupMap {
+  ensureCache();
+  if (!_cachedOrganCyMap) {
+    _cachedOrganCyMap = groupByOrgan(
+      getGrantedSubvencions().filter((s) => s.year === _cachedYear)
+    );
+  }
+  return _cachedOrganCyMap;
+}
+
+function getSubvencioFoldedText(s: CaibSubvencio): string {
+  let text = _subvencioSearchText.get(s);
+  if (text === undefined) {
+    text = foldText(
+      `${s.beneficiari_nom}\n${s.convocatoria}\n${s.departament}\n${s.codi_concessio}`
+    );
+    _subvencioSearchText.set(s, text);
+  }
+  return text;
 }
 
 /** Exact departament when the name exists (select), otherwise partial text (free-text filter). */
@@ -330,10 +434,7 @@ export async function fetchBeneficiaris(
   search?: string,
   sort: BeneficiariSort = "total-desc"
 ): Promise<BeneficiariAggregation[]> {
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const subvencions = getSubvencions().filter(GRANTED).filter(IDENTIFIED);
-  const map = groupByBeneficiari(subvencions);
+  const map = getCachedBeneficiariMap();
 
   let entries = Array.from(map.values());
 
@@ -342,16 +443,7 @@ export async function fetchBeneficiaris(
     entries = entries.filter((e) => matches(e.beneficiari_nom, e.beneficiari_nif));
   }
 
-  const needsCurrentYear = sort.startsWith("current_year");
-  let currentYearTotals: Map<string, number> | null = null;
-  if (needsCurrentYear) {
-    currentYearTotals = new Map();
-    for (const s of subvencions.filter((s) => s.year === currentYear)) {
-      const key = beneficiariKey(s);
-      const prev = currentYearTotals.get(key) ?? 0;
-      currentYearTotals.set(key, prev + s.import_concedit);
-    }
-  }
+  const cyMap = getCachedBeneficiariCyMap();
 
   switch (sort) {
     case "total-asc":
@@ -376,15 +468,15 @@ export async function fetchBeneficiaris(
     case "current_year-desc":
       entries.sort(
         (a, b) =>
-          (currentYearTotals!.get(b.key) ?? 0) -
-          (currentYearTotals!.get(a.key) ?? 0)
+          (cyMap.get(b.key)?.total ?? 0) -
+          (cyMap.get(a.key)?.total ?? 0)
       );
       break;
     case "current_year-asc":
       entries.sort(
         (a, b) =>
-          (currentYearTotals!.get(a.key) ?? 0) -
-          (currentYearTotals!.get(b.key) ?? 0)
+          (cyMap.get(a.key)?.total ?? 0) -
+          (cyMap.get(b.key)?.total ?? 0)
       );
       break;
     default:
@@ -392,14 +484,8 @@ export async function fetchBeneficiaris(
       break;
   }
 
-  const currentYearMap = needsCurrentYear
-    ? null
-    : groupByBeneficiari(subvencions.filter((s) => s.year === currentYear));
-
   return entries.slice(offset, offset + limit).map((e) => {
-    const cyTotal = currentYearTotals
-      ? (currentYearTotals.get(e.key) ?? 0)
-      : (currentYearMap?.get(e.key)?.total ?? 0);
+    const cyTotal = cyMap.get(e.key)?.total ?? 0;
     return {
       beneficiari_nif: e.beneficiari_nif,
       beneficiari_nom: e.beneficiari_nom,
@@ -411,8 +497,7 @@ export async function fetchBeneficiaris(
 }
 
 export async function fetchBeneficiarisCount(search?: string): Promise<number> {
-  const subvencions = getSubvencions().filter(GRANTED).filter(IDENTIFIED);
-  const map = groupByBeneficiari(subvencions);
+  const map = getCachedBeneficiariMap();
   let entries = Array.from(map.values());
 
   if (search) {
@@ -428,8 +513,7 @@ export async function fetchBeneficiariIdsPage(
   offset = 0,
   limit = DEFAULT_PAGE_SIZE
 ): Promise<string[]> {
-  const subvencions = getSubvencions().filter(GRANTED).filter(IDENTIFIED);
-  const map = groupByBeneficiari(subvencions);
+  const map = getCachedBeneficiariMap();
   const ids = Array.from(map.keys()).filter((id) => !isMaskedNif(id));
   ids.sort();
   return ids.slice(offset, offset + limit);
@@ -589,12 +673,9 @@ export async function fetchOrgans(
     sort?: OrganSort;
   }
 ): Promise<OrganAggregation[]> {
-  const now = new Date();
-  const currentYear = now.getFullYear();
   const sort: OrganSort = opts?.sort ?? "total-desc";
 
-  const subvencions = getSubvencions().filter(GRANTED);
-  const map = groupByOrgan(subvencions);
+  const map = getCachedOrganMap();
 
   let entries = Array.from(map.values());
 
@@ -605,9 +686,7 @@ export async function fetchOrgans(
 
   const needsCurrentYear =
     sort.startsWith("current_year") || opts?.includeCurrentYear;
-  const currentYearMap = needsCurrentYear
-    ? groupByOrgan(subvencions.filter((s) => s.year === currentYear))
-    : null;
+  const currentYearMap = needsCurrentYear ? getCachedOrganCyMap() : null;
 
   switch (sort) {
     case "total-asc":
@@ -647,9 +726,7 @@ export async function fetchOrgans(
   const page = entries.slice(offset, offset + limit);
 
   if (opts?.includeCurrentYear) {
-    const resolvedCurrentYearMap =
-      currentYearMap ??
-      groupByOrgan(subvencions.filter((s) => s.year === currentYear));
+    const resolvedCurrentYearMap = currentYearMap ?? getCachedOrganCyMap();
 
     return page.map((e) => {
       const cy = resolvedCurrentYearMap.get(e.departament);
@@ -670,8 +747,7 @@ export async function fetchOrgans(
 }
 
 export async function fetchOrgansCount(search?: string): Promise<number> {
-  const subvencions = getSubvencions().filter(GRANTED);
-  const map = groupByOrgan(subvencions);
+  const map = getCachedOrganMap();
   let entries = Array.from(map.values());
 
   if (search) {
@@ -686,8 +762,7 @@ export async function fetchOrganNamesPage(
   offset = 0,
   limit = DEFAULT_PAGE_SIZE
 ): Promise<string[]> {
-  const subvencions = getSubvencions().filter(GRANTED);
-  const map = groupByOrgan(subvencions);
+  const map = getCachedOrganMap();
   const names = Array.from(map.keys());
   names.sort();
   return names.slice(offset, offset + limit);
@@ -869,10 +944,11 @@ export async function fetchSubvencions(
     );
   }
   if (search) {
-    const matches = searchMatcher(search);
-    subvencions = subvencions.filter((s) =>
-      matches(s.beneficiari_nom, s.convocatoria, s.departament, s.codi_concessio)
-    );
+    const tokens = searchTokens(search);
+    subvencions = subvencions.filter((s) => {
+      const text = getSubvencioFoldedText(s);
+      return tokens.every((t) => text.includes(t));
+    });
   }
 
   const isAmountSort = orderBy && orderBy.includes("import");
@@ -953,10 +1029,11 @@ export async function fetchSubvencionsCount(
     );
   }
   if (search) {
-    const matches = searchMatcher(search);
-    subvencions = subvencions.filter((s) =>
-      matches(s.beneficiari_nom, s.convocatoria, s.departament, s.codi_concessio)
-    );
+    const tokens = searchTokens(search);
+    subvencions = subvencions.filter((s) => {
+      const text = getSubvencioFoldedText(s);
+      return tokens.every((t) => text.includes(t));
+    });
   }
 
   return subvencions.length;
@@ -981,7 +1058,7 @@ export async function fetchSubvencionsByBeneficiaris(
     dateTo,
   } = filters;
 
-  let subvencions = getSubvencions().filter(GRANTED);
+  let subvencions = getSubvencions().filter(GRANTED).filter(IDENTIFIED);
 
   if ((nifs && nifs.length > 0) || (names && names.length > 0)) {
     const nifSet = new Set(nifs || []);
@@ -1038,7 +1115,7 @@ export async function fetchSubvencionsByBeneficiarisCount(
   const { nifs, names, nifDateWindows, departament, dateFrom, dateTo } =
     filters;
 
-  let subvencions = getSubvencions().filter(GRANTED);
+  let subvencions = getSubvencions().filter(GRANTED).filter(IDENTIFIED);
 
   if ((nifs && nifs.length > 0) || (names && names.length > 0)) {
     const nifSet = new Set(nifs || []);
@@ -1084,7 +1161,7 @@ export async function fetchSubvencionsByBeneficiarisSummary(
   const { nifs, names, nifDateWindows, departament, dateFrom, dateTo } =
     filters;
 
-  let subvencions = getSubvencions().filter(GRANTED);
+  let subvencions = getSubvencions().filter(GRANTED).filter(IDENTIFIED);
 
   if ((nifs && nifs.length > 0) || (names && names.length > 0)) {
     const nifSet = new Set(nifs || []);

@@ -167,11 +167,10 @@ Some NIFs are masked (`****8850*`). Use `buildBeneficiariIdentityKey(nif, nom)` 
 
 ### Build / deployment
 
-`pnpm build` runs `node scripts/ingest.mjs && next build`. On Vercel, every deployment automatically downloads a fresh copy of the CAIB CSV so data is current at build time. CSV is updated quarterly.
+`pnpm build` runs `node scripts/ingest.mjs && next build`. On Vercel, `ingest.mjs` downloads the pre-built anonymized `subvencions.json` (and verifies `subvencions.json.sha256` when published) from GitHub Releases `data-latest`, generated quarterly by `.github/workflows/ingest.yml`. Locally and in GitHub Actions it downloads and parses the raw CAIB CSV and runs `scripts/verify-dataset.mjs` before publishing.
 
-### Legacy code notes
+BORME person pages (`/persones*`, `/api/persones*`, and `BormeSummaryCard`) are disabled by default unless `ENABLE_BORME_PERSON_PAGES=true`.
 
-- `src/app/contractes/` and `src/app/empreses/` directories still exist (legacy routes from the fork) but are no longer linked from navigation. Can be deleted.
-- `src/lib/company-identity.ts` kept for backward compat (used by persones pages).
-- `Contract` and `CompanyAggregation` types kept in `types.ts` for legacy components.
-- `ThresholdBucket` and `MinorShareYear` types kept for legacy chart components.
+### Legacy cleanup note
+
+Dead legacy files inherited from `contractes-ib` (`packages/contractes-cli`, `scripts/ingest-historic.mjs`, `data/caib/contracts-historic.json`, `src/lib/company-identity.ts`, `src/lib/csv.ts`, and unused contract components/charts) have been removed.

@@ -1,8 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { cache } from "react";
 import { getPersonAwardeeTargets, loadPersonProfile } from "@/lib/borme";
 import { fetchSubvencionsByBeneficiarisSummary } from "@/lib/api";
+import { isPersonPagesEnabled } from "@/config/constants";
+import { ANONYMOUS_ID, buildBeneficiariHref } from "@/lib/beneficiari-identity";
+import {
+  MAX_NIFS,
+  MAX_NIF_WINDOWS,
+  firstParam,
+  safeDecodeURIComponent,
+  sanitizeSearchParam,
+} from "@/lib/request-utils";
 import { formatCompactNumber, formatDate, formatNumber } from "@/lib/utils";
 import { formatPersonDisplayName } from "@/lib/person-utils";
 import { safeJsonLd } from "@/lib/seo/jsonld";
@@ -15,43 +25,51 @@ import {
 import StatCard from "@/components/ui/StatCard";
 import SharePageButton from "@/components/ui/SharePageButton";
 import PersonSubvencionsExplorer from "@/components/person/PersonSubvencionsExplorer";
-import { buildBeneficiariHref } from "@/lib/beneficiari-identity";
 
 export const revalidate = 21600;
 
 interface Props {
   params: Promise<{ name: string }>;
   searchParams: Promise<{
-    date_from?: string;
-    date_to?: string;
-    nifs?: string;
-    nif_windows?: string;
-    nom_organ?: string;
+    date_from?: string | string[];
+    date_to?: string | string[];
+    nifs?: string | string[];
+    nif_windows?: string | string[];
+    nom_organ?: string | string[];
   }>;
 }
 
 const getPersonProfile = cache(async (name: string) => loadPersonProfile(name));
-const getContractsSummary = cache(async (nifs: string[]) =>
+const getSubvencionsSummary = cache(async (nifs: string[]) =>
   fetchSubvencionsByBeneficiarisSummary({ nifs })
 );
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  if (!isPersonPagesEnabled()) {
+    return { title: "No trobat", robots: { index: false, follow: false } };
+  }
+
   const { name } = await params;
-  const decodedName = decodeURIComponent(name);
+  const decodedName = safeDecodeURIComponent(name);
+  if (!decodedName) {
+    return { title: "No trobat", robots: { index: false, follow: false } };
+  }
   const profile = await getPersonProfile(decodedName);
+  if (!profile) {
+    return { title: "No trobat", robots: { index: false, follow: false } };
+  }
 
-  const displayName = formatPersonDisplayName(profile?.person_name || decodedName);
-  const bormeName = profile?.person_name || decodedName;
+  const displayName = formatPersonDisplayName(profile.person_name);
+  const bormeName = profile.person_name;
 
-  const targets = profile ? getPersonAwardeeTargets(profile) : { nifs: [], companyNames: [] };
-  const contractsSummary =
-    targets.nifs.length > 0
-      ? await getContractsSummary(targets.nifs)
+  const targets = getPersonAwardeeTargets(profile);
+  const allowedNifs = targets.nifs.filter((n) => n.trim().toUpperCase() !== ANONYMOUS_ID);
+  const summary =
+    allowedNifs.length > 0
+      ? await getSubvencionsSummary(allowedNifs)
       : { total: 0, totalAmount: 0 };
 
-  const description = profile
-    ? `${displayName}: ${formatNumber(profile.num_companies)} empreses vinculades, ${formatNumber(contractsSummary.total)} contractes públics (${formatCompactNumber(contractsSummary.totalAmount)}). Informació societària del BORME i contractes públics a les Illes Balears.`
-    : `Informació societària de ${displayName} segons BORME.`;
+  const description = `${displayName}: ${formatNumber(profile.num_companies)} entitats vinculades, ${formatNumber(summary.total)} subvencions públiques (${formatCompactNumber(summary.totalAmount)}). Informació societària del BORME i subvencions públiques a les Illes Balears.`;
 
   const entityPath = `/persones/${encodeURIComponent(bormeName)}`;
   return buildEntityMetadata({
@@ -59,14 +77,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description,
     path: entityPath,
     imagePath: `${entityPath}/opengraph-image`,
-    imageAlt: `Perfil de contractació pública de ${displayName}`,
+    imageAlt: `Perfil de subvencions públiques de ${displayName}`,
     keywords: [
       displayName,
       bormeName,
-      `${displayName} contractes`,
-      `${displayName} empreses`,
+      `${displayName} subvencions`,
+      `${displayName} entitats`,
       "BORME",
-      "contractació pública Illes Balears",
+      "subvencions públiques Illes Balears",
     ],
     openGraphType: "profile",
     noindex: true,
@@ -74,48 +92,54 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function PersonDetailPage({ params, searchParams }: Props) {
+  if (!isPersonPagesEnabled()) notFound();
+
   const { name } = await params;
   const query = await searchParams;
-  const decodedName = decodeURIComponent(name);
+  const decodedName = safeDecodeURIComponent(name);
+  if (!decodedName) notFound();
   const profile = await getPersonProfile(decodedName);
 
-  if (!profile) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <p className="text-gray-500">No s&apos;ha trobat la persona.</p>
-        <Link href="/" className="text-blue-600 hover:underline mt-4 inline-block">
-          Tornar a inici
-        </Link>
-      </div>
-    );
-  }
+  if (!profile) notFound();
 
   const displayName = formatPersonDisplayName(profile.person_name);
   const personNameForHref = profile.person_name;
   const targets = getPersonAwardeeTargets(profile);
-  const contractsSummary =
-    targets.nifs.length > 0
-      ? await getContractsSummary(targets.nifs)
+  const allowedNifs = new Set(
+    targets.nifs
+      .map((n) => n.trim().toUpperCase())
+      .filter((n) => n !== ANONYMOUS_ID)
+  );
+  const summary =
+    allowedNifs.size > 0
+      ? await getSubvencionsSummary(Array.from(allowedNifs))
       : { total: 0, totalAmount: 0 };
   const activeCompanies = profile.companies.filter((c) => c.active_spans > 0).length;
 
-  const safeDateFrom = /^\d{4}-\d{2}-\d{2}$/.test(query?.date_from || "")
-    ? query.date_from || ""
-    : "";
-  const safeDateTo = /^\d{4}-\d{2}-\d{2}$/.test(query?.date_to || "")
-    ? query.date_to || ""
-    : "";
-  const safeNomOrgan = (query?.nom_organ || "").trim().slice(0, 160);
-  const scopedNifs = (query?.nifs || "")
-    .split(",")
-    .map((nif) => nif.trim().toUpperCase())
-    .filter((nif) => /^[A-Z0-9]{8,12}$/.test(nif));
-  const effectiveNifs = scopedNifs.length > 0 ? Array.from(new Set(scopedNifs)) : targets.nifs;
-  const rawNifWindows = (query?.nif_windows || "").trim();
+  const rawDateFrom = firstParam(query?.date_from).trim();
+  const rawDateTo = firstParam(query?.date_to).trim();
+  const safeDateFrom = /^\d{4}-\d{2}-\d{2}$/.test(rawDateFrom) ? rawDateFrom : "";
+  const safeDateTo = /^\d{4}-\d{2}-\d{2}$/.test(rawDateTo) ? rawDateTo : "";
+  const safeNomOrgan = sanitizeSearchParam(query?.nom_organ, 160);
+  // Strictly intersect caller-supplied NIFs with the person's verified BORME targets.
+  const rawNifsParam = firstParam(query?.nifs).trim();
+  const hasScopedNifsParam = Boolean(rawNifsParam);
+  const scopedNifs = Array.from(
+    new Set(
+      rawNifsParam
+        .slice(0, 2048)
+        .split(",")
+        .map((nif) => nif.trim().toUpperCase())
+        .filter((nif) => nif !== ANONYMOUS_ID && /^[A-Z0-9]{8,12}$/.test(nif) && allowedNifs.has(nif))
+    )
+  ).slice(0, MAX_NIFS);
+  const rawNifWindows = firstParam(query?.nif_windows).trim();
   const requestedNifWindows = rawNifWindows
+    .slice(0, 4096)
     .split(";")
     .map((chunk) => chunk.trim())
     .filter(Boolean)
+    .slice(0, MAX_NIF_WINDOWS)
     .map((chunk) => {
       const [nifRaw, fromRaw, toRaw] = chunk.split(",");
       const nif = (nifRaw || "").trim().toUpperCase();
@@ -127,20 +151,38 @@ export default async function PersonDetailPage({ params, searchParams }: Props) 
         dateTo: /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : undefined,
       };
     })
-    .filter((item) => /^[A-Z0-9]{8,12}$/.test(item.nif));
+    .filter(
+      (item) =>
+        item.nif !== ANONYMOUS_ID &&
+        /^[A-Z0-9]{8,12}$/.test(item.nif) &&
+        allowedNifs.has(item.nif)
+    );
 
+  const hasRejectedWindowsOnly = Boolean(rawNifWindows) && requestedNifWindows.length === 0;
+  const effectiveNifs = hasRejectedWindowsOnly
+    ? []
+    : hasScopedNifsParam
+      ? scopedNifs
+      : Array.from(allowedNifs).slice(0, MAX_NIFS);
   const effectiveNifWindows =
     requestedNifWindows.length > 0 ? requestedNifWindows : undefined;
+  const serializedWindows = effectiveNifWindows
+    ? effectiveNifWindows.map((w) => `${w.nif},${w.dateFrom || ""},${w.dateTo || ""}`).join(";")
+    : "";
   const explorerScopeKey = [
     personNameForHref,
     safeNomOrgan,
     safeDateFrom,
     safeDateTo,
-    rawNifWindows,
+    serializedWindows,
     effectiveNifs.join(","),
   ].join("|");
-  const scopedContractsSummary =
-    effectiveNifs.length > 0 && (safeDateFrom || safeDateTo || safeNomOrgan || effectiveNifWindows)
+  const isScoped =
+    hasScopedNifsParam ||
+    hasRejectedWindowsOnly ||
+    Boolean(safeDateFrom || safeDateTo || safeNomOrgan || effectiveNifWindows);
+  const displayedSummary = isScoped
+    ? effectiveNifs.length > 0
       ? await fetchSubvencionsByBeneficiarisSummary({
           nifs: effectiveNifs,
           departament: safeNomOrgan || undefined,
@@ -148,10 +190,11 @@ export default async function PersonDetailPage({ params, searchParams }: Props) 
           dateTo: safeDateTo || undefined,
           nifDateWindows: effectiveNifWindows,
         })
-      : contractsSummary;
+      : { total: 0, totalAmount: 0 }
+    : summary;
 
   const personPath = `/persones/${encodeURIComponent(profile.person_name)}`;
-  const personDescription = `${displayName}: vinculacions societàries i contractes públics a les Illes Balears.`;
+  const personDescription = `${displayName}: vinculacions societàries i subvencions públiques a les Illes Balears.`;
   const jsonLd = buildEntityJsonLdGraph(
     buildEntityPrimaryJsonLd({
       schemaType: "Person",
@@ -186,18 +229,18 @@ export default async function PersonDetailPage({ params, searchParams }: Props) 
         Nom al registre: <span className="font-medium text-gray-700">{profile.person_name}</span>
       </p>
       <p className="text-gray-600 mb-8">
-        Vinculacions societàries extretes del BORME. Primer es mostra la informació legal i després els contractes públics de les empreses vinculades.
+        Vinculacions societàries extretes del BORME. Primer es mostra la informació legal i després les subvencions públiques de les entitats vinculades.
       </p>
 
       <section className="mb-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard title="Empreses vinculades" value={formatNumber(profile.num_companies)} compact />
-        <StatCard title="Empreses amb contractes públics" value={formatNumber(profile.num_companies_with_nif)} compact />
-        <StatCard title="Empreses amb càrrecs actius" value={formatNumber(activeCompanies)} compact />
+        <StatCard title="Entitats vinculades" value={formatNumber(profile.num_companies)} compact />
+        <StatCard title="Entitats amb subvencions públiques" value={formatNumber(profile.num_companies_with_nif)} compact />
+        <StatCard title="Entitats amb càrrecs actius" value={formatNumber(activeCompanies)} compact />
         <StatCard
-          title="Potencials Contractes vinculats"
-          titleTooltip="Import màxim potencial: inclou tots els contractes de les empreses vinculades sense filtrar pels períodes actius del càrrec. El filtratge temporal arribarà aviat."
-          value={formatNumber(contractsSummary.total)}
-          subtitle={`Import total: ${formatCompactNumber(contractsSummary.totalAmount)}`}
+          title="Potencials subvencions vinculades"
+          titleTooltip="Import màxim potencial: inclou totes les subvencions de les entitats vinculades sense filtrar pels períodes actius del càrrec."
+          value={formatNumber(summary.total)}
+          subtitle={`Import total: ${formatCompactNumber(summary.totalAmount)}`}
           compact
         />
       </section>
@@ -209,7 +252,7 @@ export default async function PersonDetailPage({ params, searchParams }: Props) 
             <table className="min-w-[920px] w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50">
-                  <th className="text-left py-3 px-4 font-medium text-gray-500">Empresa</th>
+                  <th className="text-left py-3 px-4 font-medium text-gray-500">Entitat</th>
                   <th className="text-left py-3 px-4 font-medium text-gray-500">NIF</th>
                   <th className="text-left py-3 px-4 font-medium text-gray-500">Relacions</th>
                   <th className="text-left py-3 px-4 font-medium text-gray-500">Primer alta</th>
@@ -227,7 +270,7 @@ export default async function PersonDetailPage({ params, searchParams }: Props) 
                       className="border-b border-gray-100 last:border-b-0"
                     >
                       <td className="py-3 px-4 text-gray-900">
-                        {company.nif ? (
+                        {company.nif && company.nif !== ANONYMOUS_ID ? (
                           <Link
                             href={buildBeneficiariHref(company.nif, label)}
                             className="hover:underline"
@@ -256,19 +299,19 @@ export default async function PersonDetailPage({ params, searchParams }: Props) 
         </div>
       </section>
 
-      <section id="contractes">
+      <section id="subvencions">
         <PersonSubvencionsExplorer
           key={explorerScopeKey}
           personName={profile.person_name}
           personNifs={effectiveNifs}
           initialSubvencions={[]}
-          initialTotalSubvencions={scopedContractsSummary.total}
-          initialTotalAmount={scopedContractsSummary.totalAmount}
+          initialTotalSubvencions={displayedSummary.total}
+          initialTotalAmount={displayedSummary.totalAmount}
           hasNifTargets={effectiveNifs.length > 0}
           initialOrganFilter={safeNomOrgan}
           initialDateFrom={safeDateFrom}
           initialDateTo={safeDateTo}
-          initialNifWindows={rawNifWindows}
+          initialNifWindows={serializedWindows}
         />
       </section>
     </div>

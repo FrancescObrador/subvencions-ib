@@ -24,3 +24,8 @@ export const DATA_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
 
 export const DATA_DISCLAIMER =
   "subvencions.ib és un visualitzador independent. Totes les dades provenen directament del portal de dades obertes del Govern de les Illes Balears (CAIB). Les hem reorganitzat i hem anonimitzat les persones físiques; no les hem validat. Els imports agregats són una suma directa dels registres publicats i poden no ser comparables ni sumables entre si. Per a dades oficials i verificades, consulteu directament el portal de dades obertes de la CAIB.";
+
+/** BORME person pages and cross-entity lookups are disabled by default until legal review. */
+export function isPersonPagesEnabled(): boolean {
+  return process.env.ENABLE_BORME_PERSON_PAGES === "true";
+}

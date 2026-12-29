@@ -1,23 +1,27 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import SharePageButton from "@/components/ui/SharePageButton";
 import PersonSearchExplorer from "@/components/person/PersonSearchExplorer";
+import { isPersonPagesEnabled } from "@/config/constants";
+import { parseSafePage, sanitizeSearchParam } from "@/lib/request-utils";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
   title: "Persones vinculades (BORME)",
   description:
-    "Cerca de persones amb càrrecs societaris en empreses vinculades a contractació pública a les Illes Balears.",
+    "Cerca de persones amb càrrecs societaris en entitats vinculades a subvencions públiques a les Illes Balears.",
 };
 
 interface Props {
-  searchParams: Promise<{ search?: string; page?: string }>;
+  searchParams: Promise<{ search?: string | string[]; page?: string | string[] }>;
 }
 
 export default async function PersonesPage({ searchParams }: Props) {
+  if (!isPersonPagesEnabled()) notFound();
+
   const params = await searchParams;
-  const rawSearch = (params.search || "").trim();
-  const parsedPage = parseInt(params.page || "1", 10);
-  const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const rawSearch = sanitizeSearchParam(params.search);
+  const page = parseSafePage(params.page);
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
@@ -26,7 +30,7 @@ export default async function PersonesPage({ searchParams }: Props) {
         <SharePageButton className="shrink-0" />
       </div>
       <p className="text-gray-600 mb-6">
-        Cerca per nom de persona per veure les seves vinculacions societàries i els contractes públics de les empreses on participa.
+        Cerca per nom de persona per veure les seves vinculacions societàries i les subvencions públiques de les entitats on participa.
       </p>
 
       <PersonSearchExplorer initialQuery={rawSearch} initialPage={page} />

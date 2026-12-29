@@ -27,6 +27,8 @@ import BeneficiariSubvencionsExplorer from "@/components/company/BeneficiariSubv
 import SharePageButton from "@/components/ui/SharePageButton";
 import BormeSummaryCard from "@/components/company/BormeSummaryCard";
 import { loadAdminHistory } from "@/lib/borme";
+import { isPersonPagesEnabled } from "@/config/constants";
+import { safeDecodeURIComponent } from "@/lib/request-utils";
 import { ANONYMOUS_ID, buildBeneficiariHref } from "@/lib/beneficiari-identity";
 
 export const revalidate = 21600;
@@ -43,17 +45,21 @@ const getBeneficiariDetail = cache(async (id: string, beneficiariName?: string) 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { id } = await params;
   const name = [(await searchParams).name].flat()[0];
-  const decodedId = decodeURIComponent(id);
+  const decodedId = safeDecodeURIComponent(id);
+  if (!decodedId || decodedId.trim().toUpperCase() === ANONYMOUS_ID) {
+    return { title: "No trobat", robots: { index: false, follow: false } };
+  }
   const { beneficiari } = await getBeneficiariDetail(decodedId, name);
-  const beneficiariName = beneficiari?.beneficiari_nom || decodedId;
-  const canonicalId = beneficiari?.beneficiari_nif || decodedId;
-  const totalAmount = parseFloat(beneficiari?.total || "0");
   const totalSubvencions = parseInt(beneficiari?.num_subvencions || "0", 10);
-  const description = beneficiari
-    ? `${formatCompactNumber(totalAmount)} concedits en ${formatNumber(
-        totalSubvencions
-      )} subvencions públiques a ${beneficiariName}.`
-    : `Detall de les subvencions públiques rebudes per ${beneficiariName}.`;
+  if (!beneficiari || totalSubvencions <= 0) {
+    return { title: "Beneficiari no trobat", robots: { index: false, follow: false } };
+  }
+  const beneficiariName = beneficiari.beneficiari_nom || decodedId;
+  const canonicalId = beneficiari.beneficiari_nif || decodedId;
+  const totalAmount = parseFloat(beneficiari.total || "0");
+  const description = `${formatCompactNumber(totalAmount)} concedits en ${formatNumber(
+    totalSubvencions
+  )} subvencions públiques a ${beneficiariName}.`;
 
   return buildEntityMetadata({
     title: beneficiariName,
@@ -74,9 +80,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 export default async function BeneficiariDetailPage({ params, searchParams }: Props) {
   const { id } = await params;
   const name = [(await searchParams).name].flat()[0];
-  const decodedId = decodeURIComponent(id);
+  const decodedId = safeDecodeURIComponent(id);
 
-  if (decodedId === ANONYMOUS_ID) notFound();
+  if (!decodedId || decodedId.trim().toUpperCase() === ANONYMOUS_ID) notFound();
 
   const [{ beneficiari, yearly }, subvencions, subvencionsCount, topOrgans, lastGrantDate] = await Promise.all([
     getBeneficiariDetail(decodedId, name),
@@ -86,19 +92,10 @@ export default async function BeneficiariDetailPage({ params, searchParams }: Pr
     fetchBeneficiariLastGrantDate(decodedId, name),
   ]);
 
-  const adminHistory = await loadAdminHistory(decodedId);
-  const hasBormeData = Boolean(adminHistory && adminHistory.spans.length > 0);
+  if (subvencionsCount === 0) notFound();
 
-  if (subvencionsCount === 0) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <p className="text-gray-500">No s&apos;ha trobat el beneficiari.</p>
-        <Link href="/beneficiaris" className="text-blue-600 hover:underline mt-4 inline-block">
-          Tornar a beneficiaris
-        </Link>
-      </div>
-    );
-  }
+  const adminHistory = isPersonPagesEnabled() ? await loadAdminHistory(decodedId) : null;
+  const hasBormeData = Boolean(adminHistory && adminHistory.spans.length > 0);
 
   const totalAmount = parseFloat(beneficiari.total);
   const numSubvencions = parseInt(beneficiari.num_subvencions, 10);

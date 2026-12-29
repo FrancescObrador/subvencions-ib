@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { cache } from "react";
+import { safeDecodeURIComponent } from "@/lib/request-utils";
 import {
   fetchOrganDetail,
   fetchOrganRecentSubvencions,
@@ -37,17 +39,20 @@ const getOrganDetail = cache(async (id: string) => fetchOrganDetail(id));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const decodedId = decodeURIComponent(id);
+  const decodedId = safeDecodeURIComponent(id);
+  if (!decodedId) {
+    return { title: "Organisme no trobat", robots: { index: false, follow: false } };
+  }
   const { organ } = await getOrganDetail(decodedId);
-  const organName = organ?.departament || decodedId;
-  const canonicalOrganId = organ?.departament || decodedId;
-  const totalAmount = parseFloat(organ?.total || "0");
   const totalSubvencions = parseInt(organ?.num_subvencions || "0", 10);
-  const description = organ
-    ? `${formatCompactNumber(totalAmount)} concedits en ${formatNumber(totalSubvencions)} subvencions públiques per ${organName}.`
-    : `Detall de les subvencions públiques de ${organName}.`;
+  if (!organ || totalSubvencions <= 0) {
+    return { title: "Organisme no trobat", robots: { index: false, follow: false } };
+  }
+  const organName = organ.departament;
+  const totalAmount = parseFloat(organ.total || "0");
+  const description = `${formatCompactNumber(totalAmount)} concedits en ${formatNumber(totalSubvencions)} subvencions públiques per ${organName}.`;
 
-  const entityPath = `/organismes/${encodeURIComponent(canonicalOrganId)}`;
+  const entityPath = `/organismes/${encodeURIComponent(organName)}`;
   return buildEntityMetadata({
     title: organName,
     description,
@@ -66,7 +71,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function OrganDetailPage({ params }: Props) {
   const { id } = await params;
-  const decodedId = decodeURIComponent(id);
+  const decodedId = safeDecodeURIComponent(id);
+  if (!decodedId) notFound();
 
   const [{ organ, yearly }, recentSubvencions, topBeneficiaris] = await Promise.all([
     getOrganDetail(decodedId),
@@ -74,15 +80,8 @@ export default async function OrganDetailPage({ params }: Props) {
     fetchOrganTopBeneficiaris(decodedId, 10),
   ]);
 
-  if (!organ) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <p className="text-gray-500">No s&apos;ha trobat l&apos;organisme.</p>
-        <Link href="/organismes" className="text-blue-600 hover:underline mt-4 inline-block">
-          Tornar a organismes
-        </Link>
-      </div>
-    );
+  if (!organ || parseInt(organ.num_subvencions || "0", 10) <= 0) {
+    notFound();
   }
 
   const totalAmount = parseFloat(organ.total);
@@ -178,38 +177,28 @@ export default async function OrganDetailPage({ params }: Props) {
                       return (
                         <tr key={`${s.codi_concessio}-mini-${idx}`} className="border-b border-gray-100 last:border-b-0">
                           <td className="py-2.5 px-3 md:px-4 align-top text-gray-700">
-                            {publicationUrl ? (
+                            <span
+                              title={s.beneficiari_nom || ""}
+                              className="block line-clamp-2 break-words leading-6"
+                            >
+                              {s.beneficiari_nom && s.beneficiari_nif !== ANONYMOUS_ID ? (
+                                <Link
+                                  href={buildBeneficiariHref(s.beneficiari_nif || "", s.beneficiari_nom)}
+                                  className="hover:underline hover:text-indigo-600"
+                                >
+                                  {s.beneficiari_nom}
+                                </Link>
+                              ) : s.beneficiari_nom || "—"}
+                            </span>
+                            {publicationUrl && (
                               <a
                                 href={publicationUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                title={s.beneficiari_nom || ""}
-                                className="block line-clamp-2 break-words leading-6 hover:underline"
+                                className="mt-0.5 inline-block text-xs text-gray-500 hover:text-gray-900 hover:underline"
                               >
-                                {s.beneficiari_nom && s.beneficiari_nif !== ANONYMOUS_ID ? (
-                                  <Link
-                                    href={buildBeneficiariHref(s.beneficiari_nif || "", s.beneficiari_nom)}
-                                    className="hover:underline hover:text-indigo-600"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    {s.beneficiari_nom}
-                                  </Link>
-                                ) : s.beneficiari_nom || "—"}
+                                Bases
                               </a>
-                            ) : (
-                              <span
-                                title={s.beneficiari_nom || ""}
-                                className="block line-clamp-2 break-words leading-6"
-                              >
-                                {s.beneficiari_nom && s.beneficiari_nif !== ANONYMOUS_ID ? (
-                                  <Link
-                                    href={buildBeneficiariHref(s.beneficiari_nif || "", s.beneficiari_nom)}
-                                    className="hover:underline hover:text-indigo-600"
-                                  >
-                                    {s.beneficiari_nom}
-                                  </Link>
-                                ) : s.beneficiari_nom || "—"}
-                              </span>
                             )}
                           </td>
                           <td className="py-2.5 px-3 md:px-4 align-top whitespace-nowrap text-gray-700">{formatDate(s.data_concessio)}</td>

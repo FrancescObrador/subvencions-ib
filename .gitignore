@@ -52,7 +52,6 @@ next-env.d.ts
 !/data/caib/
 /data/caib/*
 !/data/caib/.gitignore
-!/data/caib/contracts-historic.json
 
 # BORME extraction and local processing (keep local-only)
 /borme-dataset/

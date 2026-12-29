@@ -2,8 +2,8 @@
 /**
  * CAIB Subvencions Ingest Script
  *
- * Downloads the CAIB public subsidies CSV and saves a cleaned JSON file
- * to data/caib/subvencions.json for use by the Next.js app.
+ * Downloads the CAIB public subsidies CSV and saves a cleaned, anonymized
+ * JSON file (plus SHA-256 digest) to data/caib/subvencions.json.
  *
  * Usage: node scripts/ingest.mjs
  *        pnpm ingest
@@ -12,8 +12,8 @@
 import { mkdirSync, writeFileSync, statSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
+import { createHash, timingSafeEqual } from "crypto";
 import https from "https";
-import http from "http";
 import { anonymize } from "./anonymize.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -21,15 +21,38 @@ const ROOT = join(__dirname, "..");
 
 const CAIB_CSV_URL =
   "https://intranet.caib.es/opendatacataleg/files/dataset/transparencia/TRA__concessions_subvencions_ca.csv";
+const CAIB_ALLOWED_HOSTS = ["intranet.caib.es", "caib.es", "*.caib.es"];
 
 // On Vercel, download the pre-built JSON from GitHub Releases instead of
 // fetching + parsing the raw CSV from the CAIB server (which is unreliable
-// from Vercel's network). Set CAIB_DATA_URL to override the source.
+// from Vercel's network).
 const GITHUB_JSON_URL =
   "https://github.com/FrancescObrador/subvencions-ib/releases/download/data-latest/subvencions.json";
+const GITHUB_SHA256_URL =
+  "https://github.com/FrancescObrador/subvencions-ib/releases/download/data-latest/subvencions.json.sha256";
+const GITHUB_ALLOWED_HOSTS = [
+  "github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+];
+
+const MAX_REDIRECTS = 5;
+const MAX_BYTES = 150 * 1024 * 1024; // 150 MB safety ceiling
+const IDLE_TIMEOUT_MS = 120_000;
+const TOTAL_TIMEOUT_MS = 180_000;
+
+function redactUrl(raw) {
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return "<invalid-url>";
+  }
+}
 
 const OUTPUT_DIR = join(ROOT, "data", "caib");
 const OUTPUT_PATH = join(OUTPUT_DIR, "subvencions.json");
+const SHA256_PATH = join(OUTPUT_DIR, "subvencions.json.sha256");
 
 const EXPECTED_COLUMNS = [
   "Departament",
@@ -43,48 +66,134 @@ const EXPECTED_COLUMNS = [
   "Instrument",
 ];
 
-/** Download a URL and return the full body as a Buffer */
-function download(url, redirectCount = 0) {
-  if (redirectCount > 5) return Promise.reject(new Error("Too many redirects"));
+function isAllowedHttpsUrl(raw, allowedHosts) {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.port !== "" && parsed.port !== "443") return false;
+    if (parsed.username !== "" || parsed.password !== "") return false;
+    const host = parsed.hostname.toLowerCase();
+    return allowedHosts.some((allowed) => {
+      const target = allowed.toLowerCase();
+      if (target.startsWith("*.")) {
+        const suffix = target.slice(1);
+        return host.endsWith(suffix) && host.length > suffix.length;
+      }
+      return host === target;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** Download an allowlisted HTTPS URL with redirect, timeout and size caps. */
+function download(url, allowedHosts, redirectCount = 0, accept = "text/csv,text/plain,*/*", deadlineMs = Date.now() + TOTAL_TIMEOUT_MS) {
+  if (redirectCount > MAX_REDIRECTS) {
+    const err = new Error("Too many redirects");
+    err.noRetry = true;
+    return Promise.reject(err);
+  }
+  if (!isAllowedHttpsUrl(url, allowedHosts)) {
+    const err = new Error(`Blocked disallowed URL: ${redactUrl(url)}`);
+    err.noRetry = true;
+    return Promise.reject(err);
+  }
+  const remainingMs = deadlineMs - Date.now();
+  if (remainingMs <= 0) {
+    return Promise.reject(new Error("Total download timeout exceeded"));
+  }
+
   return new Promise((resolve, reject) => {
-    const protocol = url.startsWith("https") ? https : http;
+    let settled = false;
+    let activeRes = null;
+    const totalTimer = setTimeout(() => {
+      if (activeRes) activeRes.destroy();
+      req.destroy();
+      done(reject, new Error("Total download timeout exceeded"));
+    }, remainingMs);
+
+    const done = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(totalTimer);
+      fn(value);
+    };
+
     const options = {
-      timeout: 120000,
+      timeout: Math.min(IDLE_TIMEOUT_MS, remainingMs),
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; subvencions-ib-ingest/1.0)",
-        "Accept": "text/csv,text/plain,*/*",
+        Accept: accept,
       },
     };
-    const req = protocol.get(url, options, (res) => {
-      // Handle redirects
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        console.log(`Redirecting to: ${res.headers.location}`);
+    const req = https.get(url, options, (res) => {
+      activeRes = res;
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
+        let nextUrl;
+        try {
+          nextUrl = new URL(res.headers.location, url).href;
+        } catch {
+          res.resume();
+          const err = new Error("Invalid redirect location");
+          err.noRetry = true;
+          return done(reject, err);
+        }
         res.resume();
-        return download(res.headers.location, redirectCount + 1).then(resolve, reject);
+        console.log(`Redirecting (${redirectCount + 1}/${MAX_REDIRECTS})...`);
+        return download(nextUrl, allowedHosts, redirectCount + 1, accept, deadlineMs).then(
+          (buf) => done(resolve, buf),
+          (err) => done(reject, err)
+        );
       }
-      if (res.statusCode !== 200) {
-        return reject(new Error(`HTTP ${res.statusCode}: ${url}`));
+      if (status !== 200) {
+        res.resume();
+        const err = new Error(`HTTP ${status}: ${redactUrl(url)}`);
+        err.statusCode = status;
+        err.noRetry = status >= 400 && status < 500;
+        return done(reject, err);
+      }
+      const contentLength = parseInt(res.headers["content-length"] || "", 10);
+      if (Number.isFinite(contentLength) && contentLength > MAX_BYTES) {
+        res.destroy();
+        const err = new Error(`Response content-length exceeded max size of ${MAX_BYTES} bytes`);
+        err.noRetry = true;
+        return done(reject, err);
       }
       const chunks = [];
-      res.on("data", (chunk) => chunks.push(chunk));
-      res.on("end", () => resolve(Buffer.concat(chunks)));
-      res.on("error", reject);
+      let totalBytes = 0;
+      res.on("data", (chunk) => {
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_BYTES) {
+          res.destroy();
+          req.destroy();
+          const err = new Error(`Response exceeded max size of ${MAX_BYTES} bytes`);
+          err.noRetry = true;
+          return done(reject, err);
+        }
+        chunks.push(chunk);
+      });
+      res.on("end", () => {
+        if (settled) return;
+        done(resolve, Buffer.concat(chunks));
+      });
+      res.on("error", (err) => done(reject, err));
     });
-    req.on("error", reject);
+    req.on("error", (err) => done(reject, err));
     req.on("timeout", () => {
       req.destroy();
-      reject(new Error("Request timeout"));
+      done(reject, new Error("Request timeout"));
     });
   });
 }
 
 /** Download with retries */
-async function downloadWithRetry(url, retries = 3) {
+async function downloadWithRetry(url, allowedHosts, retries = 3, accept) {
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
-      return await download(url);
+      return await download(url, allowedHosts, 0, accept);
     } catch (err) {
-      if (attempt === retries) throw err;
+      if (attempt === retries || err?.noRetry) throw err;
       const wait = attempt * 5000;
       console.log(`Attempt ${attempt} failed: ${err.message}. Retrying in ${wait / 1000}s...`);
       await new Promise((r) => setTimeout(r, wait));
@@ -145,16 +254,68 @@ function assertHeader(headerLine) {
 
 /**
  * Refuse an empty or truncated download. 164,852 rows in Dec 2026; the floor is
- * low because the published release (July 2026) is about 30% smaller.
+ * low because earlier published releases are smaller.
  */
 const MIN_ROWS = 80000;
 function assertComplete(rows) {
-  if (!(rows.length >= MIN_ROWS)) {
-    throw new Error(`Only ${rows.length} rows, expected at least ${MIN_ROWS}`);
+  if (!Array.isArray(rows) || !(rows.length >= MIN_ROWS)) {
+    throw new Error(`Only ${Array.isArray(rows) ? rows.length : 0} rows, expected at least ${MIN_ROWS}`);
   }
 }
 
-/** Download pre-built JSON from GitHub Releases and write it directly */
+function sha256Hex(buffer) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+function sanitizeImportedRow(row) {
+  if (!row || typeof row !== "object") return null;
+  const import_concedit = Number(row.import_concedit);
+  const year = Number(row.year);
+  if (!Number.isFinite(import_concedit) || !(import_concedit > 0)) return null;
+  if (!Number.isInteger(year) || year < 1990 || year > 2100) return null;
+  return anonymize({
+    departament: typeof row.departament === "string" ? row.departament : "",
+    convocatoria: typeof row.convocatoria === "string" ? row.convocatoria : "",
+    bases_reguladores: typeof row.bases_reguladores === "string" ? row.bases_reguladores : "",
+    codi_concessio: typeof row.codi_concessio === "string" ? row.codi_concessio : "",
+    data_concessio: typeof row.data_concessio === "string" ? row.data_concessio : "",
+    beneficiari_nif: typeof row.beneficiari_nif === "string" ? row.beneficiari_nif : "",
+    beneficiari_nom: typeof row.beneficiari_nom === "string" ? row.beneficiari_nom : "",
+    import_concedit,
+    instrument: typeof row.instrument === "string" ? row.instrument : "",
+    year,
+  });
+}
+
+async function verifyReleaseChecksum(buffer) {
+  const actualHex = sha256Hex(buffer);
+  let checksumBuf;
+  try {
+    checksumBuf = await downloadWithRetry(GITHUB_SHA256_URL, GITHUB_ALLOWED_HOSTS, 2, "text/plain,*/*");
+  } catch (err) {
+    if (err && err.statusCode === 404 && process.env.REQUIRE_SHA256 !== "1") {
+      console.warn(
+        "WARNING: subvencions.json.sha256 not found on data-latest yet. " +
+        "Run the 'Ingest CAIB Data' GitHub Actions workflow to publish it."
+      );
+      return;
+    }
+    throw new Error(`Failed to fetch SHA-256 checksum: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const match = checksumBuf.toString("utf-8").trim().match(/^([a-f0-9]{64})(?:\s+|$)/i);
+  if (!match) {
+    throw new Error("Invalid SHA-256 checksum file format");
+  }
+  const expectedBuf = Buffer.from(match[1].toLowerCase(), "hex");
+  const actualBuf = Buffer.from(actualHex, "hex");
+  if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+    throw new Error("SHA-256 verification failed for downloaded subvencions.json");
+  }
+  console.log("SHA-256 checksum verified.");
+}
+
+/** Download pre-built JSON from GitHub Releases and verify + re-anonymize it */
 async function mainFromGithub() {
   console.log("CAIB Subvencions Ingest (Vercel mode)");
   console.log("======================================");
@@ -162,19 +323,32 @@ async function mainFromGithub() {
   console.log("Downloading pre-built JSON from GitHub Releases...");
 
   const startTime = Date.now();
-  const buffer = await downloadWithRetry(GITHUB_JSON_URL);
+  const buffer = await downloadWithRetry(GITHUB_JSON_URL, GITHUB_ALLOWED_HOSTS, 3, "application/json,application/octet-stream,*/*");
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
   console.log(
     `Downloaded ${(buffer.length / 1024 / 1024).toFixed(1)} MB in ${elapsed}s`
   );
 
-  const rows = JSON.parse(buffer.toString("utf-8"));
-  assertComplete(rows);
+  await verifyReleaseChecksum(buffer);
+
+  const parsed = JSON.parse(buffer.toString("utf-8"));
+  if (!Array.isArray(parsed)) {
+    throw new Error("Downloaded subvencions.json is not an array");
+  }
+  const cleaned = [];
+  let droppedInvalid = 0;
+  for (const row of parsed) {
+    const safe = sanitizeImportedRow(row);
+    if (safe) cleaned.push(safe);
+    else droppedInvalid++;
+  }
+  assertComplete(cleaned);
 
   mkdirSync(OUTPUT_DIR, { recursive: true });
-  writeFileSync(OUTPUT_PATH, JSON.stringify(rows.map(anonymize)), "utf-8");
+  writeFileSync(OUTPUT_PATH, JSON.stringify(cleaned), "utf-8");
 
   const stat = statSync(OUTPUT_PATH);
+  console.log(`Kept ${cleaned.length.toLocaleString()} rows (dropped ${droppedInvalid} invalid).`);
   console.log(`File size: ${(stat.size / 1024 / 1024).toFixed(2)} MB`);
   console.log("Done.");
 }
@@ -187,7 +361,7 @@ async function mainFromCaib() {
   console.log("Downloading CSV...");
 
   const startTime = Date.now();
-  const buffer = await downloadWithRetry(CAIB_CSV_URL);
+  const buffer = await downloadWithRetry(CAIB_CSV_URL, CAIB_ALLOWED_HOSTS);
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
   console.log(
     `Downloaded ${(buffer.length / 1024 / 1024).toFixed(1)} MB in ${elapsed}s`
@@ -213,17 +387,6 @@ async function mainFromCaib() {
 
     const cols = splitLine(line);
 
-    // Columns (0-indexed):
-    // 0  Departament
-    // 1  Convocatòria
-    // 2  Bases reguladores
-    // 3  Codi de concessió
-    // 4  Data de concessió      (ISO: 2025-12-29)
-    // 5  CIF/NIF Beneficiari    (may be masked: ****8850*)
-    // 6  Nom Beneficiari
-    // 7  Import                 (plain float)
-    // 8  Instrument
-
     const departament = (cols[0] || "").trim();
     const convocatoria = (cols[1] || "").trim();
     const bases_reguladores = (cols[2] || "").trim();
@@ -242,7 +405,7 @@ async function mainFromCaib() {
 
     // Parse amount — already a plain float (no comma decimal separator)
     const import_concedit = parseFloat(importRaw);
-    if (!(import_concedit > 0)) {
+    if (!Number.isFinite(import_concedit) || !(import_concedit > 0)) {
       skippedNoAmount++;
       continue;
     }
@@ -254,7 +417,7 @@ async function mainFromCaib() {
       continue;
     }
 
-    subvencions.push({
+    subvencions.push(anonymize({
       departament,
       convocatoria,
       bases_reguladores,
@@ -265,7 +428,7 @@ async function mainFromCaib() {
       import_concedit,
       instrument,
       year,
-    });
+    }));
   }
 
   console.log(`\nParsing results:`);
@@ -279,12 +442,16 @@ async function mainFromCaib() {
   // Ensure output directory exists
   mkdirSync(OUTPUT_DIR, { recursive: true });
 
-  // Write JSON
+  // Write JSON + SHA-256 digest
+  const payload = Buffer.from(JSON.stringify(subvencions), "utf-8");
+  const digest = sha256Hex(payload);
   console.log(`\nWriting to: ${OUTPUT_PATH}`);
-  writeFileSync(OUTPUT_PATH, JSON.stringify(subvencions.map(anonymize)), "utf-8");
+  writeFileSync(OUTPUT_PATH, payload);
+  writeFileSync(SHA256_PATH, `${digest}  subvencions.json\n`, "utf-8");
 
   const stat = statSync(OUTPUT_PATH);
   console.log(`File size: ${(stat.size / 1024 / 1024).toFixed(2)} MB`);
+  console.log(`SHA-256 written to: ${SHA256_PATH}`);
   console.log("Done.");
 }
 
@@ -299,6 +466,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("Ingest failed:", err);
+  console.error("Ingest failed:", err instanceof Error ? err.message : String(err));
   process.exit(1);
 });
